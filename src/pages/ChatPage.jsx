@@ -53,7 +53,7 @@ const textOf = (node) => {
     return node?.props?.children ? textOf(node.props.children) : '';
 };
 
-const Row = ({ icon, iconColor = 'primary', label, title, size = 'xs', color = 'default', selected = false, disabled = false, onClick, children }) => (
+export const Row = ({ icon, iconColor = 'primary', label, title, size = 'xs', color = 'default', selected = false, disabled = false, onClick, children }) => (
     <Container
         layout="flex"
         wrap={false}
@@ -88,7 +88,7 @@ const Row = ({ icon, iconColor = 'primary', label, title, size = 'xs', color = '
     </Container>
 );
 
-const Pop = ({ label, icon, endIcon = null, mark = null, open, onOpen, onClose, width = '320px', tall = false, fab = false, iconOnly = false, iconEnd = false, children, ...button }) => {
+export const Pop = ({ label, icon, endIcon = null, mark = null, open, onOpen, onClose, width = '320px', tall = false, fab = false, iconOnly = false, iconEnd = false, children, ...button }) => {
     const trigger = useRef(null);
     const closedAt = useRef(0);
     const close = useCallback(() => {
@@ -125,6 +125,248 @@ const Pop = ({ label, icon, endIcon = null, mark = null, open, onOpen, onClose, 
                 document.body
             )}
         </>
+    );
+};
+
+// The computer and model picker, as the chat page shows it. Any page that lets a person choose where a model runs uses this one.
+export const usesTools = (model) => !model?.capabilities?.length || model.capabilities.includes('tools') || (model.capabilities.includes('completion') && Number(model.contextLength) >= 8192);
+const matches = (words, ...names) => !words.trim() || names.some((name) => String(name || '').toLowerCase().includes(words.trim().toLowerCase()));
+export const ModelPicker = ({ devices = [], currentDevice, models = [], modelsLoaded = true, modelState = {}, currentModel, onDevice, onModel, open, onOpen, onClose, iconOnly = false, size = 'xs' }) => {
+    // A page of models at a time, opening on the page that holds the chosen one; past a page, a search box narrows the list.
+    const [pickerPage, setPickerPage] = useState(1);
+    const [machinePage, setMachinePage] = useState(1);
+    const [modelFind, setModelFind] = useState('');
+    const [machineFind, setMachineFind] = useState('');
+    useEffect(() => {
+        const at = models.findIndex((model) => model.name === currentModel);
+        setPickerPage(at >= 0 ? Math.floor(at / PICKER_PAGE) + 1 : 1);
+    }, [currentDevice, models.length]);
+    useEffect(() => {
+        const at = devices.findIndex((device) => device.id === currentDevice);
+        setMachinePage(at >= 0 ? Math.floor(at / PICKER_PAGE) + 1 : 1);
+    }, [currentDevice, devices.length]);
+    const shownMachines = devices.filter((device) => matches(machineFind, device.name));
+    const shownModels = models.filter((model) => matches(modelFind, model.displayName, model.name));
+    const modelLabel = models.find((model) => model.name === currentModel)?.displayName || (!modelsLoaded ? 'Loading models…' : 'Choose a model');
+    return (
+        <Pop
+            label={devices.length > 1 ? `${devices.find((device) => device.id === currentDevice)?.name || 'Pick a computer'} · ${modelLabel}` : modelLabel}
+            icon={devices.length > 1 ? DEVICE_ICONS[devices.find((device) => device.id === currentDevice)?.kind] || 'FiMonitor' : null}
+            endIcon="FiCpu"
+            iconOnly={iconOnly}
+            size={size}
+            open={open}
+            onOpen={onOpen}
+            onClose={onClose}
+            width={devices.length > 1 ? '760px' : '440px'}
+        >
+            <Container layout="flex-column" gap="sm" padding="none" width="100%">
+            <Container layout="flex" wrap={false} align="stretch" gap="sm" padding="none" width="100%">
+                {devices.length > 1 && (
+                    <Container layout="flex-column" gap="none" padding="none" width="42%" minWidth="0">
+                        <Typography size="xxs" color="muted" weight="semibold">Run on</Typography>
+                        {devices.length > PICKER_PAGE && (
+                            <Input size="xs" type="search" placeholder="Find a computer" value={machineFind} onChange={(event) => { setMachineFind(event.target.value); setMachinePage(1); }} width="100%" />
+                        )}
+                        {shownMachines.slice((Math.min(machinePage, Math.ceil(shownMachines.length / PICKER_PAGE) || 1) - 1) * PICKER_PAGE, Math.min(machinePage, Math.ceil(shownMachines.length / PICKER_PAGE) || 1) * PICKER_PAGE).map((device) => (
+                            <Row key={device.id} icon={DEVICE_ICONS[device.kind] || 'FiMonitor'} label={device.name} size="xs" selected={device.id === currentDevice} disabled={!device.online || device.paused} onClick={() => onDevice(device.id)}>
+                                {deviceService.ready(device)
+                                    ? <PickerDot color="success" title="Ready to use right now" />
+                                    : device.online && !device.paused && device.ollama?.available && device.ollama.modelCount > 0
+                                        ? <PickerDot color="warning" title="The models on this computer cannot chat. Download a chat model on the Models page." />
+                                        : device.paused ? <PickerDot color="warning" title="Paused" /> : device.online ? <PickerDot color="success" title="Online" /> : <PickerDot color="tertiary" title="Offline" />}
+                            </Row>
+                        ))}
+                        {shownMachines.length === 0 && <Typography size="xs" color="muted">No computer is called that.</Typography>}
+                        {shownMachines.length > PICKER_PAGE && (
+                            <>
+                                <Container padding="none" flexFill />
+                                <Pagination size="xs" padding="none" page={Math.min(machinePage, Math.ceil(shownMachines.length / PICKER_PAGE))} pages={Math.ceil(shownMachines.length / PICKER_PAGE)} onPage={setMachinePage} />
+                            </>
+                        )}
+                    </Container>
+                )}
+                {devices.length > 1 && <Divider orientation="vertical" />}
+                <Container layout="flex-column" gap="none" padding="none" flexFill minWidth="0">
+                    {(devices.length > 1 || models.some((model) => model.price)) && (
+                        <Container layout="flex" justify="between" align="center" gap="sm" padding="none" width="100%" wrap={false}>
+                            <Typography size="xxs" color="muted" weight="semibold">Model</Typography>
+                            {models.some((model) => model.price) && <Typography size="xxs" color="muted" weight="semibold">Read · write, per million tokens</Typography>}
+                        </Container>
+                    )}
+                    {models.length > PICKER_PAGE && (
+                        <Input size="xs" type="search" placeholder="Find a model" value={modelFind} onChange={(event) => { setModelFind(event.target.value); setPickerPage(1); }} width="100%" />
+                    )}
+                    {models.length === 0 && (
+                        <Typography size="xs" color="muted">
+                            {!modelsLoaded ? 'Loading the models on this computer…'
+                                : modelState.device === currentDevice && modelState.failed ? (
+                                    !devices.some((device) => device.id === currentDevice) ? 'This computer is no longer on your account. Pick another.'
+                                    : devices.find((device) => device.id === currentDevice)?.kind === 'cloud' ? 'This online service needs attention. Open Online on the Models page.'
+                                    : !devices.find((device) => device.id === currentDevice)?.online ? 'This computer is offline. Open the Mollama app on it.'
+                                    : 'Ollama on this computer did not answer just now. Trying again…')
+                                : modelState.device === currentDevice && modelState.others?.length ? `The models here cannot chat: ${modelState.others.join(', ')}. Download a chat model on the Models page.`
+                                : 'No model is installed yet.'}
+                        </Typography>
+                    )}
+                    {models.length > 0 && shownModels.length === 0 && <Typography size="xs" color="muted">No model is called that.</Typography>}
+                    {shownModels.slice((Math.min(pickerPage, Math.ceil(shownModels.length / PICKER_PAGE) || 1) - 1) * PICKER_PAGE, Math.min(pickerPage, Math.ceil(shownModels.length / PICKER_PAGE) || 1) * PICKER_PAGE).map((model) => (
+                        <Row key={model.name} label={model.displayName} size="xs" selected={model.name === currentModel} onClick={() => onModel(model.name)}>
+                            {model.capabilities?.length > 0 && !model.capabilities.includes('tools') && (usesTools(model)
+                                ? <Icon name="FiMessageSquare" size="xs" color="tertiary" title="Tools in words: this model was not made for tools, so it is told of them in words and may use them less well." aria-label="Tools in words" />
+                                : <Icon name="FiSlash" size="xs" color="warning" title="No tools: this model has too little room to use tools or search the web. It answers only from what it already knows." aria-label="No tools" />)}
+                            {model.ready && <Icon name="FiCheckCircle" size="xs" color="success" title="Loaded and ready to use right now" aria-label="Loaded and ready to use right now" />}
+                            {model.price && (
+                                <Typography size="xxs" color="muted" title={`Paid from your credit: $${model.price.input} per million tokens read, $${model.price.output} per million written`}>
+                                    {`$${model.price.input} · $${model.price.output}`}
+                                </Typography>
+                            )}
+                            <PickerDot color={FIT_COLORS[model.fit?.verdict] || 'tertiary'} title={model.fit?.label || 'Fit unknown'} />
+                        </Row>
+                    ))}
+                    {shownModels.length > PICKER_PAGE && (
+                        <>
+                            <Container padding="none" flexFill />
+                            <Pagination size="xs" padding="none" page={Math.min(pickerPage, Math.ceil(shownModels.length / PICKER_PAGE))} pages={Math.ceil(shownModels.length / PICKER_PAGE)} onPage={setPickerPage} />
+                        </>
+                    )}
+                </Container>
+            </Container>
+            <Divider />
+            <Container layout="flex" wrap gap="sm" padding="none" width="100%">
+                {PICKER_KEY.map(([color, label]) => (
+                    <Container key={label} layout="flex" align="center" gap="xxs" padding="none" wrap={false}>
+                        <PickerDot color={color} title={label} />
+                        <Typography size="xxs" color="muted">{label}</Typography>
+                    </Container>
+                ))}
+                <Container layout="flex" align="center" gap="xxs" padding="none" wrap={false}>
+                    <Icon name="FiCheckCircle" size="xs" color="success" />
+                    <Typography size="xxs" color="muted">Loaded now</Typography>
+                </Container>
+                <Container layout="flex" align="center" gap="xxs" padding="none" wrap={false}>
+                    <Icon name="FiMessageSquare" size="xs" color="tertiary" />
+                    <Typography size="xxs" color="muted">Tools in words</Typography>
+                </Container>
+                <Container layout="flex" align="center" gap="xxs" padding="none" wrap={false}>
+                    <Icon name="FiSlash" size="xs" color="warning" />
+                    <Typography size="xxs" color="muted">No tools</Typography>
+                </Container>
+            </Container>
+            </Container>
+        </Pop>
+    );
+};
+
+// The skills table, as the chat page shows it: the chosen skills as badges, the library and the person's own skills on two
+// shelves, and a list to tick them in. Any page that lets a person choose skills uses this one.
+export const SkillTable = ({ skills = [], sources = [], chosen = [], max = 8, onChoose, onFull, onAddSkill, size = 'md', startOpen = true }) => {
+    const [skillShelf, setSkillShelf] = useState('library');
+    // The arrow on the chosen skills shows and hides the table below them.
+    const [open, setOpen] = useState(startOpen);
+    const skillRows = useMemo(() => skills.filter((skill) => (skillShelf === 'mine') === (skill.source === 'mine')).map((skill) => ({
+        id: skill.id,
+        skill: skill.name,
+        about: skill.description || '',
+        project: sources.find((source) => source.id === skill.source)?.name || skill.source,
+        works: skill.needs?.length > 0 ? 'Guidance only' : 'Works here',
+        tokens: skill.tokens,
+        length: skill.tokens > 4000 ? 'Long' : skill.tokens >= 1000 ? 'Medium' : 'Short',
+        on: chosen.includes(skill.id) ? 'On' : 'Off',
+        suggested: skill.suggested ? 'For small models' : 'Any'
+    })).sort((a, b) => a.skill.localeCompare(b.skill, undefined, { sensitivity: 'base' })), [skills, sources, skillShelf, chosen.join(',')]);
+    // The chosen skills show as badges with no dropdown; skills are turned on in the list.
+    const skillOptions = useMemo(() => skills.map((skill) => ({ value: skill.id, label: skill.name })).sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' })), [skills]);
+    // A badge clicked in the chosen skills opens the list where that skill is, on its own shelf.
+    const [skillReveal, setSkillReveal] = useState(null);
+    const revealSkill = (id) => {
+        setOpen(true);
+        setSkillShelf(skills.find((skill) => skill.id === id)?.source === 'mine' ? 'mine' : 'library');
+        setSkillReveal({ id, at: Date.now() });
+    };
+    const mySkillCount = skills.filter((skill) => skill.source === 'mine').length;
+    const skillFields = useMemo(() => ({
+        skill: { label: 'Skill', component: Typography, props: { weight: 'semibold' } },
+        project: { label: 'Project', component: Typography, props: { color: 'muted' } },
+        works: { label: 'Works', component: Badge, transform: (value) => ({ children: value, color: value === 'Guidance only' ? 'warning' : 'success', title: value === 'Guidance only' ? 'Its guidance works here. Some of its steps need commands or files that Mollama does not have yet.' : 'Everything it asks for is available.' }) },
+        tokens: { label: 'Tokens', component: Typography, transform: (value) => ({ children: value >= 1000 ? `${(value / 1000).toFixed(1)}k` : String(value), color: value > 4000 ? 'warning' : 'muted', title: value > 4000 ? 'A long skill. A small model may not have room for it and its conversation, and may ignore it.' : undefined }) }
+    }), []);
+    // A row's own Genie says what the skill is for; the list itself stays one line a skill.
+    const skillGenie = {
+        trigger: 'click',
+        variant: 'popover',
+        width: '420px',
+        padding: 'md',
+        content: (row) => (
+            <Container layout="flex-column" gap="sm" padding="none" width="100%">
+                <Container layout="flex" align="center" gap="xs" padding="none" width="100%">
+                    <Typography as="h3" size="sm" weight="semibold">{row.skill}</Typography>
+                    <Badge size="xxs" color={row.works === 'Guidance only' ? 'warning' : 'success'}>{row.works}</Badge>
+                </Container>
+                <Typography as="p" size="xs">{row.about || 'This skill does not say what it is for.'}</Typography>
+                <Typography as="p" size="xxs" color="muted">{`${row.project} · ${row.tokens.toLocaleString()} tokens${row.works === 'Guidance only' ? ' · some of its steps need commands or files Mollama does not have yet' : ''}`}</Typography>
+            </Container>
+        )
+    };
+    // The Data checkboxes see only the shelf on show, so the chosen skills from the other shelf are kept alongside.
+    const chooseSkills = (picked, shown) => {
+        const hidden = chosen.filter((id) => !skillRows.some((row) => row.id === id));
+        const ids = [...hidden, ...shown.filter((id) => !hidden.includes(id))];
+        if (ids.length > max) {
+            onFull?.();
+            return;
+        }
+        onChoose(ids);
+    };
+    return (
+        <Container layout="flex-column" gap="xs" padding="none" width="100%">
+            <Select
+                size={size}
+                width="100%"
+                multiSelect
+                options={skillOptions}
+                value={chosen}
+                onChange={(ids) => chooseSkills(null, ids)}
+                onBadgeClick={revealSkill}
+                menu={false}
+                onArrow={() => setOpen((now) => !now)}
+                arrowOpen={open}
+                arrowLabel={open ? 'Hide the skills table' : 'Show the skills table'}
+                placeholder={open ? 'No skills on. Tick one in the list below.' : 'No skills on. Open the table with the arrow.'}
+                aria-label="Skills on in this chat"
+            />
+            {open && (
+            <>
+            <Container layout="flex" wrap={false} align="center" justify="between" gap="xs" padding="none" width="100%">
+                <ButtonGroup size="xs">
+                    <Button size="xs" variant={skillShelf === 'library' ? 'primary' : 'secondary'} onClick={() => setSkillShelf('library')}>{`Library · ${skills.length - mySkillCount}`}</Button>
+                    <Button size="xs" variant={skillShelf === 'mine' ? 'primary' : 'secondary'} onClick={() => setSkillShelf('mine')}>{`My skills · ${mySkillCount}`}</Button>
+                </ButtonGroup>
+                {skillShelf === 'mine' && <Button size="xs" variant="ghost" onClick={onAddSkill}><Icon name="FiPlus" size="xs" />Add a skill</Button>}
+            </Container>
+            {skillRows.length === 0
+                ? <Typography size="xs" color="muted">You have not added any skills of your own yet. Add one by its address under Tools, and it shows here.</Typography>
+                : (
+                    <Data
+                        key={skillShelf}
+                        flat
+                        reveal={skillReveal}
+                        size="xs"
+                        width="100%"
+                        variant="table"
+                        data={skillRows}
+                        fieldConfig={skillFields}
+                        exclude={['id', 'about', 'length', 'on', 'suggested']}
+                        genie={skillGenie}
+                        pageSize={10}
+                        selector
+                        selectedItems={chosen.filter((id) => skillRows.some((row) => row.id === id))}
+                        onSelectionChange={chooseSkills}
+                    />
+                )}
+            </>
+            )}
+        </Container>
     );
 };
 
@@ -1252,7 +1494,7 @@ const MARKDOWN_PARTS = {
     td: ({ children }) => <Typography as="td" size="sm" padding="xs">{children}</Typography>
 };
 
-const Markdown = React.memo(({ text }) => (
+export const Markdown = React.memo(({ text }) => (
     <Container layout="block" padding="none" width="100%">
         <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[[rehypeHighlight, { detect: true, ignoreMissing: true }]]} components={MARKDOWN_PARTS}>
             {fenceBareBlocks(text)}
@@ -1447,7 +1689,7 @@ const Thinking = ({ text, startOpen = false }) => (
     </Fold>
 );
 
-const FileBrowser = ({ mode, onPick, onBack }) => {
+export const FileBrowser = ({ mode, onPick, onBack }) => {
     const [path, setPath] = useState('/');
     const [listing, setListing] = useState(null);
     const [problem, setProblem] = useState(null);
@@ -1747,12 +1989,6 @@ const ChatPage = () => {
     // The list of models is kept together with the computer it belongs to, so the two can never be out of step.
     const keptModels = (deviceId) => (pickerMemory.models(deviceId) || []).filter((model) => model.canChat !== false);
     const [modelState, setModelState] = useState(() => ({ device: draftDevice, list: keptModels(draftDevice), loaded: Boolean(pickerMemory.models(draftDevice)) }));
-    // The model picker shows a page of models at a time, opening on the page that holds the chat's model.
-    const [pickerPage, setPickerPage] = useState(1);
-    const [machinePage, setMachinePage] = useState(1);
-    // Past a page of either, a search box narrows the list by name.
-    const [modelFind, setModelFind] = useState('');
-    const [machineFind, setMachineFind] = useState('');
     const modelsAsk = useRef(0);
     const [webSearch, setWebSearch] = useState(false);
     const [skills, setSkills] = useState([]);
@@ -1777,7 +2013,6 @@ const ChatPage = () => {
     const [heavy, setHeavy] = useState(null);
     const [pop, setPop] = useState(null);
     const [view, setView] = useState('main');
-    const [skillShelf, setSkillShelf] = useState('library');
     const [advancedOpen, setAdvancedOpen] = useState(false);
     const [working, setWorking] = useState(null);
     const [draftSetup, setDraftSetup] = useState(emptySetup);
@@ -1849,17 +2084,6 @@ const ChatPage = () => {
     const currentDevice = chat?.device || draftDevice || null;
     // While the list for the computer in use is on its way, what was last seen on that same computer is shown.
     const models = useMemo(() => (modelState.device === currentDevice ? modelState.list : keptModels(currentDevice)), [modelState, currentDevice]);
-    useEffect(() => {
-        const at = models.findIndex((model) => model.name === currentModel);
-        setPickerPage(at >= 0 ? Math.floor(at / PICKER_PAGE) + 1 : 1);
-    }, [currentDevice, models.length]);
-    useEffect(() => {
-        const at = devices.findIndex((device) => device.id === currentDevice);
-        setMachinePage(at >= 0 ? Math.floor(at / PICKER_PAGE) + 1 : 1);
-    }, [currentDevice, devices.length]);
-    const matches = (words, ...names) => !words.trim() || names.some((name) => String(name || '').toLowerCase().includes(words.trim().toLowerCase()));
-    const shownMachines = devices.filter((device) => matches(machineFind, device.name));
-    const shownModels = models.filter((model) => matches(modelFind, model.displayName, model.name));
     const modelsLoaded = modelState.device === currentDevice ? modelState.loaded : Boolean(pickerMemory.models(currentDevice));
 
     const loadDevices = useCallback(() => {
@@ -2042,13 +2266,17 @@ const ChatPage = () => {
 
     useEffect(() => {
         // Whether the server can search does not depend on any computer, so it is read here and not with the model list.
-        chatService.skills().then((result) => {
+        // Read again when a tool server changes in any of this person's open apps.
+        const read = () => chatService.skills().then((result) => {
             setSkills(result.skills || []);
             setSkillSources(result.sources || []);
             if (result.maxSkills) setMaxSkills(result.maxSkills);
             setTools(result.tools || []);
             setWebSearch(Boolean(result.webSearch));
         }).catch(() => setSkills([]));
+        read();
+        window.addEventListener('mollama-tools-changed', read);
+        return () => window.removeEventListener('mollama-tools-changed', read);
     }, []);
 
     const setupBody = (setup = draftSetup) => {
@@ -2086,63 +2314,9 @@ const ChatPage = () => {
     };
     const toggleTool = (id) => switchSetup({ tools: activeTools.includes(id) ? activeTools.filter((other) => other !== id) : [...activeTools, id] });
     // Only a model marked as able to use tools is offered them; one whose abilities are not known yet is given the benefit of the doubt.
-    const usesTools = (model) => !model?.capabilities?.length || model.capabilities.includes('tools') || (model.capabilities.includes('completion') && Number(model.contextLength) >= 8192);
     const modelUsesTools = usesTools(models.find((model) => model.name === currentModel));
     // Every skill as a row of the Data component, in name order: its search, column filters, sorting and pages are the
     // Data component's own, and a row's checkbox turns the skill on or off for this chat.
-    const skillRows = useMemo(() => skills.filter((skill) => (skillShelf === 'mine') === (skill.source === 'mine')).map((skill) => ({
-        id: skill.id,
-        skill: skill.name,
-        about: skill.description || '',
-        project: skillSources.find((source) => source.id === skill.source)?.name || skill.source,
-        works: skill.needs?.length > 0 ? 'Guidance only' : 'Works here',
-        tokens: skill.tokens,
-        length: skill.tokens > 4000 ? 'Long' : skill.tokens >= 1000 ? 'Medium' : 'Short',
-        on: activeSkills.includes(skill.id) ? 'On' : 'Off',
-        suggested: skill.suggested ? 'For small models' : 'Any'
-    })).sort((a, b) => a.skill.localeCompare(b.skill, undefined, { sensitivity: 'base' })), [skills, skillSources, skillShelf, activeSkills.join(',')]);
-    // The chosen skills show as badges with no dropdown; skills are turned on in the list.
-    const skillOptions = useMemo(() => skills.map((skill) => ({ value: skill.id, label: skill.name })).sort((a, b) => a.label.localeCompare(b.label, undefined, { sensitivity: 'base' })), [skills]);
-    // A badge clicked in the chosen skills opens the list where that skill is, on its own shelf.
-    const [skillReveal, setSkillReveal] = useState(null);
-    const revealSkill = (id) => {
-        setSkillShelf(skills.find((skill) => skill.id === id)?.source === 'mine' ? 'mine' : 'library');
-        setSkillReveal({ id, at: Date.now() });
-    };
-    const mySkillCount = skills.filter((skill) => skill.source === 'mine').length;
-    const skillFields = useMemo(() => ({
-        skill: { label: 'Skill', component: Typography, props: { weight: 'semibold' } },
-        project: { label: 'Project', component: Typography, props: { color: 'muted' } },
-        works: { label: 'Works', component: Badge, transform: (value) => ({ children: value, color: value === 'Guidance only' ? 'warning' : 'success', title: value === 'Guidance only' ? 'Its guidance works here. Some of its steps need commands or files that Mollama does not have yet.' : 'Everything it asks for is available.' }) },
-        tokens: { label: 'Tokens', component: Typography, transform: (value) => ({ children: value >= 1000 ? `${(value / 1000).toFixed(1)}k` : String(value), color: value > 4000 ? 'warning' : 'muted', title: value > 4000 ? 'A long skill. A small model may not have room for it and its conversation, and may ignore it.' : undefined }) }
-    }), []);
-    // A row's own Genie says what the skill is for; the list itself stays one line a skill.
-    const skillGenie = {
-        trigger: 'click',
-        variant: 'popover',
-        width: '420px',
-        padding: 'md',
-        content: (row) => (
-            <Container layout="flex-column" gap="sm" padding="none" width="100%">
-                <Container layout="flex" align="center" gap="xs" padding="none" width="100%">
-                    <Typography as="h3" size="sm" weight="semibold">{row.skill}</Typography>
-                    <Badge size="xxs" color={row.works === 'Guidance only' ? 'warning' : 'success'}>{row.works}</Badge>
-                </Container>
-                <Typography as="p" size="xs">{row.about || 'This skill does not say what it is for.'}</Typography>
-                <Typography as="p" size="xxs" color="muted">{`${row.project} · ${row.tokens.toLocaleString()} tokens${row.works === 'Guidance only' ? ' · some of its steps need commands or files Mollama does not have yet' : ''}`}</Typography>
-            </Container>
-        )
-    };
-    // The Data checkboxes see only the shelf on show, so the chosen skills from the other shelf are kept alongside.
-    const chooseSkills = (chosen, shown) => {
-        const hidden = activeSkills.filter((id) => !skillRows.some((row) => row.id === id));
-        const ids = [...hidden, ...shown.filter((id) => !hidden.includes(id))];
-        if (ids.length > maxSkills) {
-            notifyError(`A chat holds at most ${maxSkills} skills. Turn one off to add another.`);
-            return;
-        }
-        switchSetup({ skills: ids });
-    };
     const toggleSkill = (id) => switchSetup({ skills: activeSkills.includes(id) ? activeSkills.filter((other) => other !== id) : [...activeSkills, id] });
     const savedNote = chat ? 'Saved to this chat as you switch.' : 'Used for this chat from your first message.';
 
@@ -2624,9 +2798,18 @@ const ChatPage = () => {
         setWorking('Reading the document…');
         try {
             const target = await ensureChat();
-            setChat((await work(target)).chat);
+            let result;
+            try {
+                result = await work(target, false);
+            } catch (error) {
+                // Too long to send whole and no computer of theirs to index it free: indexing here costs credit, so ask.
+                const asked = error?.response?.data;
+                if (asked?.code !== 'INDEX_NEEDS_AGREEMENT' || !(await confirm(asked.message, { confirmLabel: 'Index it', title: 'Index this document' }))) throw error;
+                result = await work(target, true);
+            }
+            setChat(result.chat);
         } catch (error) {
-            notifyError(describeError(error, 'The document could not be attached.'));
+            if (error?.response?.data?.code !== 'INDEX_NEEDS_AGREEMENT') notifyError(describeError(error, 'The document could not be attached.'));
         } finally {
             setWorking(null);
         }
@@ -2950,7 +3133,7 @@ const ChatPage = () => {
                                 width={view === 'files' ? '440px' : '240px'}
                             >
                                 {view === 'files' ? (
-                                    <FileBrowser mode="read" onPick={(path) => attach((target) => chatService.attachFile(target.id, path))} onBack={() => setView('main')} />
+                                    <FileBrowser mode="read" onPick={(path) => attach((target, index) => chatService.attachFile(target.id, path, index))} onBack={() => setView('main')} />
                                 ) : (
                                     <Container layout="flex-column" gap="none" padding="none" width="100%">
                                         <Row icon="FiMonitor" label="From this computer" onClick={() => { closePop(); fileInputRef.current?.click(); }} />
@@ -2986,45 +3169,7 @@ const ChatPage = () => {
                         {activeSkills.length >= maxSkills
                             ? <Typography size="xs" color="warning">{`${activeSkills.length} of ${maxSkills} skills are on, which is the most a chat holds, so the other switches are off. Turn one off to add another.`}</Typography>
                             : <Typography size="xxs" color="muted">{`${activeSkills.length} of ${maxSkills} on. ${savedNote} A skill is instructions, not a tool: the model reads it with every message, so turn on only what this chat needs.`}</Typography>}
-                        <Select
-                            size="md"
-                            width="100%"
-                            multiSelect
-                            options={skillOptions}
-                            value={activeSkills}
-                            onChange={(ids) => chooseSkills(null, ids)}
-                            onBadgeClick={revealSkill}
-                            menu={false}
-                            placeholder="No skills on. Tick one in the list below."
-                            aria-label="Skills on in this chat"
-                        />
-                        <Container layout="flex" wrap={false} align="center" justify="between" gap="xs" padding="none" width="100%">
-                            <ButtonGroup size="xs">
-                                <Button size="xs" variant={skillShelf === 'library' ? 'primary' : 'secondary'} onClick={() => setSkillShelf('library')}>{`Library · ${skills.length - mySkillCount}`}</Button>
-                                <Button size="xs" variant={skillShelf === 'mine' ? 'primary' : 'secondary'} onClick={() => setSkillShelf('mine')}>{`My skills · ${mySkillCount}`}</Button>
-                            </ButtonGroup>
-                            {skillShelf === 'mine' && <Button size="xs" variant="ghost" onClick={() => navigate('/tools')}><Icon name="FiPlus" size="xs" />Add a skill</Button>}
-                        </Container>
-                        {skillRows.length === 0
-                            ? <Typography size="xs" color="muted">You have not added any skills of your own yet. Add one by its address under Tools, and it shows here.</Typography>
-                            : (
-                                <Data
-                                    key={skillShelf}
-                                    flat
-                                    reveal={skillReveal}
-                                    size="xs"
-                                    width="100%"
-                                    variant="list"
-                                    data={skillRows}
-                                    fieldConfig={skillFields}
-                                    exclude={['id', 'about', 'length', 'on', 'suggested']}
-                                    genie={skillGenie}
-                                    pageSize={10}
-                                    selector
-                                    selectedItems={activeSkills.filter((id) => skillRows.some((row) => row.id === id))}
-                                    onSelectionChange={chooseSkills}
-                                />
-                            )}
+                        <SkillTable skills={skills} sources={skillSources} chosen={activeSkills} max={maxSkills} onChoose={(ids) => switchSetup({ skills: ids })} onFull={() => notifyError(`A chat holds at most ${maxSkills} skills. Turn one off to add another.`)} onAddSkill={() => navigate('/tools')} />
                     </Container>
                 )}
                 {view === 'main' && (
@@ -3165,7 +3310,7 @@ const ChatPage = () => {
                                         notifyError('This file is larger than 20 MB. Use a smaller file.');
                                         return;
                                     }
-                                    attach((target) => chatService.attachUpload(target.id, file));
+                                    attach((target, index) => chatService.attachUpload(target.id, file, index));
                                 }}
                             />
                             <Container padding="none" flexFill minWidth="0">
@@ -3180,112 +3325,20 @@ const ChatPage = () => {
                                     </Typography>
                                 )}
                             </Container>
-                            <Pop
-                                    label={devices.length > 1 ? `${devices.find((device) => device.id === currentDevice)?.name || 'Pick a computer'} · ${modelLabel}` : modelLabel}
-                                    icon={devices.length > 1 ? DEVICE_ICONS[devices.find((device) => device.id === currentDevice)?.kind] || 'FiMonitor' : null}
-                                    endIcon="FiCpu"
-                                    iconOnly={!wide}
-                                    size="xs"
-                                    open={pop === 'model'}
-                                    onOpen={() => openPop('model')}
-                                    onClose={closePop}
-                                    width={devices.length > 1 ? '760px' : '440px'}
-                                >
-                                    <Container layout="flex-column" gap="sm" padding="none" width="100%">
-                                    <Container layout="flex" wrap={false} align="stretch" gap="sm" padding="none" width="100%">
-                                        {devices.length > 1 && (
-                                            <Container layout="flex-column" gap="none" padding="none" width="42%" minWidth="0">
-                                                <Typography size="xxs" color="muted" weight="semibold">Run on</Typography>
-                                                {devices.length > PICKER_PAGE && (
-                                                    <Input size="xs" type="search" placeholder="Find a computer" value={machineFind} onChange={(event) => { setMachineFind(event.target.value); setMachinePage(1); }} width="100%" />
-                                                )}
-                                                {shownMachines.slice((Math.min(machinePage, Math.ceil(shownMachines.length / PICKER_PAGE) || 1) - 1) * PICKER_PAGE, Math.min(machinePage, Math.ceil(shownMachines.length / PICKER_PAGE) || 1) * PICKER_PAGE).map((device) => (
-                                                    <Row key={device.id} icon={DEVICE_ICONS[device.kind] || 'FiMonitor'} label={device.name} size="xs" selected={device.id === currentDevice} disabled={!device.online || device.paused} onClick={() => changeDevice(device.id)}>
-                                                        {deviceService.ready(device)
-                                                            ? <PickerDot color="success" title="Ready to use right now" />
-                                                            : device.online && !device.paused && device.ollama?.available && device.ollama.modelCount > 0
-                                                                ? <PickerDot color="warning" title="The models on this computer cannot chat. Download a chat model on the Models page." />
-                                                                : device.paused ? <PickerDot color="warning" title="Paused" /> : device.online ? <PickerDot color="success" title="Online" /> : <PickerDot color="tertiary" title="Offline" />}
-                                                    </Row>
-                                                ))}
-                                                {shownMachines.length === 0 && <Typography size="xs" color="muted">No computer is called that.</Typography>}
-                                                {shownMachines.length > PICKER_PAGE && (
-                                                    <>
-                                                        <Container padding="none" flexFill />
-                                                        <Pagination size="xs" padding="none" page={Math.min(machinePage, Math.ceil(shownMachines.length / PICKER_PAGE))} pages={Math.ceil(shownMachines.length / PICKER_PAGE)} onPage={setMachinePage} />
-                                                    </>
-                                                )}
-                                            </Container>
-                                        )}
-                                        {devices.length > 1 && <Divider orientation="vertical" />}
-                                        <Container layout="flex-column" gap="none" padding="none" flexFill minWidth="0">
-                                            {(devices.length > 1 || models.some((model) => model.price)) && (
-                                                <Container layout="flex" justify="between" align="center" gap="sm" padding="none" width="100%" wrap={false}>
-                                                    <Typography size="xxs" color="muted" weight="semibold">Model</Typography>
-                                                    {models.some((model) => model.price) && <Typography size="xxs" color="muted" weight="semibold">Read · write, per million tokens</Typography>}
-                                                </Container>
-                                            )}
-                                            {models.length > PICKER_PAGE && (
-                                                <Input size="xs" type="search" placeholder="Find a model" value={modelFind} onChange={(event) => { setModelFind(event.target.value); setPickerPage(1); }} width="100%" />
-                                            )}
-                                            {models.length === 0 && (
-                                                <Typography size="xs" color="muted">
-                                                    {!modelsLoaded ? 'Loading the models on this computer…'
-                                                        : modelState.device === currentDevice && modelState.failed ? (
-                                                            !devices.some((device) => device.id === currentDevice) ? 'This computer is no longer on your account. Pick another.'
-                                                            : devices.find((device) => device.id === currentDevice)?.kind === 'cloud' ? 'This online service needs attention. Open Online on the Models page.'
-                                                            : !devices.find((device) => device.id === currentDevice)?.online ? 'This computer is offline. Open the Mollama app on it.'
-                                                            : 'Ollama on this computer did not answer just now. Trying again…')
-                                                        : modelState.device === currentDevice && modelState.others?.length ? `The models here cannot chat: ${modelState.others.join(', ')}. Download a chat model on the Models page.`
-                                                        : 'No model is installed yet.'}
-                                                </Typography>
-                                            )}
-                                            {models.length > 0 && shownModels.length === 0 && <Typography size="xs" color="muted">No model is called that.</Typography>}
-                                            {shownModels.slice((Math.min(pickerPage, Math.ceil(shownModels.length / PICKER_PAGE) || 1) - 1) * PICKER_PAGE, Math.min(pickerPage, Math.ceil(shownModels.length / PICKER_PAGE) || 1) * PICKER_PAGE).map((model) => (
-                                                <Row key={model.name} label={model.displayName} size="xs" selected={model.name === currentModel} onClick={() => changeModel(model.name)}>
-                                                    {model.capabilities?.length > 0 && !model.capabilities.includes('tools') && (usesTools(model)
-                                                        ? <Icon name="FiMessageSquare" size="xs" color="tertiary" title="Tools in words: this model was not made for tools, so it is told of them in words and may use them less well." aria-label="Tools in words" />
-                                                        : <Icon name="FiSlash" size="xs" color="warning" title="No tools: this model has too little room to use tools or search the web. It answers only from what it already knows." aria-label="No tools" />)}
-                                                    {model.ready && <Icon name="FiCheckCircle" size="xs" color="success" title="Loaded and ready to use right now" aria-label="Loaded and ready to use right now" />}
-                                                    {model.price && (
-                                                        <Typography size="xxs" color="muted" title={`Paid from your credit: $${model.price.input} per million tokens read, $${model.price.output} per million written`}>
-                                                            {`$${model.price.input} · $${model.price.output}`}
-                                                        </Typography>
-                                                    )}
-                                                    <PickerDot color={FIT_COLORS[model.fit?.verdict] || 'tertiary'} title={model.fit?.label || 'Fit unknown'} />
-                                                </Row>
-                                            ))}
-                                            {shownModels.length > PICKER_PAGE && (
-                                                <>
-                                                    <Container padding="none" flexFill />
-                                                    <Pagination size="xs" padding="none" page={Math.min(pickerPage, Math.ceil(shownModels.length / PICKER_PAGE))} pages={Math.ceil(shownModels.length / PICKER_PAGE)} onPage={setPickerPage} />
-                                                </>
-                                            )}
-                                        </Container>
-                                    </Container>
-                                    <Divider />
-                                    <Container layout="flex" wrap gap="sm" padding="none" width="100%">
-                                        {PICKER_KEY.map(([color, label]) => (
-                                            <Container key={label} layout="flex" align="center" gap="xxs" padding="none" wrap={false}>
-                                                <PickerDot color={color} title={label} />
-                                                <Typography size="xxs" color="muted">{label}</Typography>
-                                            </Container>
-                                        ))}
-                                        <Container layout="flex" align="center" gap="xxs" padding="none" wrap={false}>
-                                            <Icon name="FiCheckCircle" size="xs" color="success" />
-                                            <Typography size="xxs" color="muted">Loaded now</Typography>
-                                        </Container>
-                                        <Container layout="flex" align="center" gap="xxs" padding="none" wrap={false}>
-                                            <Icon name="FiMessageSquare" size="xs" color="tertiary" />
-                                            <Typography size="xxs" color="muted">Tools in words</Typography>
-                                        </Container>
-                                        <Container layout="flex" align="center" gap="xxs" padding="none" wrap={false}>
-                                            <Icon name="FiSlash" size="xs" color="warning" />
-                                            <Typography size="xxs" color="muted">No tools</Typography>
-                                        </Container>
-                                    </Container>
-                                    </Container>
-                                </Pop>
+                            <ModelPicker
+                                devices={devices}
+                                currentDevice={currentDevice}
+                                models={models}
+                                modelsLoaded={modelsLoaded}
+                                modelState={modelState}
+                                currentModel={currentModel}
+                                onDevice={changeDevice}
+                                onModel={changeModel}
+                                open={pop === 'model'}
+                                onOpen={() => openPop('model')}
+                                onClose={closePop}
+                                iconOnly={!wide}
+                            />
                             {busy && !live?.stopping && <Button size="sm" color="secondary" variant="solid" title="Stop" aria-label="Stop" onClick={stopReply}><Icon name="FiSquare" size="xs" /></Button>}
                             <Button size="sm" color={busy ? 'primary' : 'secondary'} variant={busy ? 'ghost' : 'solid'} title={busy ? 'Send when this reply is finished' : 'Send'} aria-label="Send" disabled={!text.trim() || noModels || unreachable} onClick={() => sendText(text)} {...guide.tip('chat.send')}><Icon name="FiArrowUp" size="xs" /></Button>
                         </Container>

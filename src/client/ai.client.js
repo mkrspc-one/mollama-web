@@ -65,8 +65,13 @@ export const ActivityProvider = ({ children }) => {
         // A change made in any of this person's open apps reaches the pages here, which then reload what they show.
         const stopModels = appService.onNotification('models:changed', () => window.dispatchEvent(new CustomEvent('ollama-availability-changed')));
         // The server checked a person's computers again by itself (a cable, a network, a computer coming or going).
-        const stopPools = appService.onNotification('pools:changed', () => window.dispatchEvent(new CustomEvent('mollama-pools-changed')));
+        // A pool that becomes ready or stops is a place a chat can run, so the pickers read their computers again too.
+        const stopPools = appService.onNotification('pools:changed', () => {
+            window.dispatchEvent(new CustomEvent('mollama-pools-changed'));
+            window.dispatchEvent(new CustomEvent('ollama-availability-changed'));
+        });
         const stopChats = appService.onNotification('chat:changed', (detail) => window.dispatchEvent(new CustomEvent('mollama-chat-changed', { detail: detail || {} })));
+        const stopTools = appService.onNotification('tools:changed', () => window.dispatchEvent(new CustomEvent('mollama-tools-changed')));
         const timer = setInterval(() => {
             if (!document.hidden) refresh();
         }, 60000);
@@ -77,6 +82,7 @@ export const ActivityProvider = ({ children }) => {
             stopModels();
             stopPools();
             stopChats();
+            stopTools();
             clearInterval(timer);
         };
     }, [userId, refresh]);
@@ -587,12 +593,13 @@ export const chatService = {
     remove: (id) => api.delete(`/chats/${id}`),
     exportChat: (id, format) => api.get(`/chats/${id}/export`, { params: { format } }),
 
-    attachUpload: (id, file) => api.post(`/chats/${id}/attachments`, file, {
-        params: { name: file.name },
+    // With `index`, the person agreed to a document too long to send whole being indexed on the server for credit.
+    attachUpload: (id, file, index = false) => api.post(`/chats/${id}/attachments`, file, {
+        params: { name: file.name, ...(index ? { index: true } : {}) },
         headers: { 'Content-Type': 'application/octet-stream' },
         timeout: 120000
     }),
-    attachFile: (id, path) => api.post(`/chats/${id}/attachments`, { path }, { timeout: 120000 }),
+    attachFile: (id, path, index = false) => api.post(`/chats/${id}/attachments`, { path, ...(index ? { index: true } : {}) }, { timeout: 120000 }),
     removeAttachment: (id, attachmentId) => api.delete(`/chats/${id}/attachments/${attachmentId}`),
 
     stop: (id) => api.post(`/chats/${id}/stop`, {}),
