@@ -659,6 +659,19 @@ export const TreeView = forwardRef(({
         return () => document.removeEventListener('mousedown', handleClickOutside);
     }, []);
 
+    // Branches that were just closed, kept for the length of their closing (the tree-height effect).
+    const folds = Boolean(effectiveTheme.fx?.treeHeight);
+    const [closing, setClosing] = useState(() => new Set());
+    const wasOpen = useRef(currentExpanded);
+    const openKey = [...currentExpanded].sort().join('|');
+    useEffect(() => {
+        const shut = [...wasOpen.current].filter((id) => !currentExpanded.has(id));
+        wasOpen.current = currentExpanded;
+        if (!folds || shut.length === 0) return;
+        setClosing((now) => new Set([...now, ...shut]));
+        setTimeout(() => setClosing((now) => new Set([...now].filter((id) => !shut.includes(id)))), 220);
+    }, [openKey, folds]);
+
     // Recursive function to render tree nodes
     const renderTreeNode = useCallback((node, level = 0) => {
         if (maxDepth !== null && level > maxDepth) return null;
@@ -701,14 +714,19 @@ export const TreeView = forwardRef(({
                     onGenieShow={onGenieShow}
                     onGenieHide={onGenieHide}
                 />
-                {/* Recursively render children if expanded and visible children exist */}
-                {hasVisibleChildren && isExpanded && node.children.map(child =>
+                {/* Recursively render children if expanded and visible children exist. With the tree-height effect on
+                    they sit in a wrapper that opens and closes, and stay a moment while it closes. */}
+                {hasVisibleChildren && (isExpanded || closing.has(node.id)) && (folds ? (
+                    <div className={`tree-branch ${isExpanded ? '' : 'tree-branch-closing'}`}>
+                        <div className="tree-branch-fold">{node.children.map(child => renderTreeNode(child, level + 1))}</div>
+                    </div>
+                ) : isExpanded && node.children.map(child =>
                     renderTreeNode(child, level + 1)
-                )}
+                ))}
             </React.Fragment>
         );
     }, [
-        currentExpanded, currentSelected, maxDepth, getNodeGenie, showIcons, expandIcon,
+        currentExpanded, closing, folds, currentSelected, maxDepth, getNodeGenie, showIcons, expandIcon,
         collapseIcon, leafIcon, nodeIcon, indentSize, getIndentPixels, allowDragDrop, renderNode, renderNodeContent,
     resolvedIconSize, treeViewTheme, theme, handleNodeSelect, handleNodeExpand, onNodeDoubleClick, onNodeRightClick,
         handleDrop, handleDragStart, handleDragOver, onGenieShow, onGenieHide, React.isValidElement

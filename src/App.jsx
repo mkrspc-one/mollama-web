@@ -16,6 +16,7 @@ import SettingsPage from './pages/SettingsPage';
 import BillingPage from './pages/BillingPage';
 import ModelsPage from './pages/ModelsPage';
 import ChatPage from './pages/ChatPage';
+import ArenaPage from './pages/ArenaPage';
 import { OllamaWatcher } from './components/OllamaWatcher';
 import { GuideProvider, ActivityProvider } from './client/ai.client';
 import DashboardPage from './pages/DashboardPage';
@@ -72,6 +73,11 @@ function AppRouter() {
         <Route path="/chat/:id?" element={
           <RouteAccessControl path="/chat">
             <ChatPage />
+          </RouteAccessControl>
+        } />
+        <Route path="/arena" element={
+          <RouteAccessControl path="/arena">
+            <ArenaPage />
           </RouteAccessControl>
         } />
         <Route path="/models" element={

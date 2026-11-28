@@ -804,3 +804,548 @@
     .page-rail-right { display: flex; }
     .page-rail-fab-right { display: none; }
 }
+
+/* ==========================================================================
+   Backgrounds with depth (BACKGROUND_DEPTH in Page.jsx)
+   --------------------------------------------------------------------------
+   The same ::before layer, tilted in space or drawn so that it reads as
+   depth. Colours are the tone and the fill, as for the patterns. A layer
+   that moves is moved whole (transform, translate, scale), by exactly one
+   repeat of its pattern, so the graphics card carries it and the loop has
+   no seam.
+   ========================================================================== */
+
+/* A card or a container cuts a layer that is larger than itself at its own edge; a page's layer is held to the window. */
+.card.bg-isometric, .container.bg-isometric,
+.card.bg-cubes, .container.bg-cubes,
+.card.bg-tunnel, .container.bg-tunnel {
+    overflow: clip;
+}
+
+/* Isometric: a dotted grid laid flat and seen from a corner, sliding along itself. */
+.has-background.bg-isometric::before {
+    inset: -120%;
+    transform: rotateX(58deg) rotateZ(-38deg);
+    background-image:
+        radial-gradient(circle, var(--bg-color-strong) 1.5px, transparent 2px),
+        linear-gradient(var(--bg-color) 1px, transparent 1px),
+        linear-gradient(90deg, var(--bg-color) 1px, transparent 1px);
+    background-size: calc(var(--bg-size) * 2) calc(var(--bg-size) * 2);
+    background-position: calc(var(--bg-size) * -1) calc(var(--bg-size) * -1), 0 0, 0 0;
+    animation: bg-isometric 9s linear infinite;
+}
+
+@keyframes bg-isometric {
+    to { transform: rotateX(58deg) rotateZ(-38deg) translate(calc(var(--bg-size) * 2), calc(var(--bg-size) * 2)); }
+}
+
+/* Cubes: stacked blocks with three lit faces, mixed from the tone and the fill beneath them. The layer is one
+   block larger than its owner on every side and slides by one block. */
+.bg-cubes {
+    --bg-base: var(--background-color);
+    --bg-cube: calc(var(--bg-size) * 2.5);
+    --bg-cube-1: color-mix(in srgb, var(--bg-tone) min(100%, calc(var(--bg-alpha-effective) * 1.5)), var(--bg-base));
+    --bg-cube-2: color-mix(in srgb, var(--bg-tone) calc(var(--bg-alpha-effective) * 0.35), var(--bg-base));
+    --bg-cube-3: color-mix(in srgb, var(--bg-tone) calc(var(--bg-alpha-effective) * 0.85), var(--bg-base));
+    --bg-cube-edge: var(--bg-cube-3) 0 120deg, transparent 0;
+}
+
+.card.bg-cubes { --bg-base: var(--surface-color); }
+.bg-cubes.bg-on-primary { --bg-base: var(--primary-color); }
+.bg-cubes.bg-on-secondary { --bg-base: var(--secondary-color); }
+.bg-cubes.bg-on-tertiary { --bg-base: var(--tertiary-color); }
+
+.has-background.bg-cubes::before {
+    inset: calc(var(--bg-cube) * -1) calc(var(--bg-cube) * -1.732);
+    background-image:
+        conic-gradient(from -60deg at 50% calc(100% / 3), var(--bg-cube-edge)),
+        conic-gradient(from 120deg at 50% calc(200% / 3), var(--bg-cube-edge)),
+        conic-gradient(from 60deg at calc(200% / 3), var(--bg-cube-3) 60deg, var(--bg-cube-2) 0 120deg, transparent 0),
+        conic-gradient(from 180deg at calc(100% / 3), var(--bg-cube-1) 60deg, var(--bg-cube-edge)),
+        linear-gradient(90deg, var(--bg-cube-1) calc(100% / 6), var(--bg-cube-2) 0 50%, var(--bg-cube-1) 0 calc(500% / 6), var(--bg-cube-2) 0);
+    background-size: calc(1.732 * var(--bg-cube)) var(--bg-cube);
+    animation: bg-cubes 14s linear infinite;
+}
+
+@keyframes bg-cubes {
+    to { translate: calc(1.732 * var(--bg-cube)) var(--bg-cube); }
+}
+
+/* Tunnel: rings that double in size from one to the next, so growing the layer to twice its size lands every
+   ring on the next and the fall inward never ends. It grows by the same share every moment (the timing below
+   is two to the power of the time), so the loop keeps its speed where it starts again, and the smallest ring
+   is born three pixels wide, too small to see arrive. */
+.bg-tunnel {
+    --bg-ring: var(--bg-size);
+}
+
+.has-background.bg-tunnel::before {
+    background-image:
+        repeating-conic-gradient(from 0deg at 50% 50%, var(--bg-color-soft) 0 1.5deg, transparent 1.5deg 15deg),
+        radial-gradient(circle at 50% 50%,
+            transparent calc(var(--bg-ring) * 0.125 - 1px), var(--bg-color-soft) calc(var(--bg-ring) * 0.125), transparent calc(var(--bg-ring) * 0.125 + 1px),
+            transparent calc(var(--bg-ring) * 0.25 - 1px), var(--bg-color) calc(var(--bg-ring) * 0.25), transparent calc(var(--bg-ring) * 0.25 + 1px),
+            transparent calc(var(--bg-ring) * 0.5 - 1px), var(--bg-color-strong) calc(var(--bg-ring) * 0.5), transparent calc(var(--bg-ring) * 0.5 + 1px),
+            transparent calc(var(--bg-ring) - 1px), var(--bg-color-strong) var(--bg-ring), transparent calc(var(--bg-ring) + 1px),
+            transparent calc(var(--bg-ring) * 2 - 2px), var(--bg-color-strong) calc(var(--bg-ring) * 2), transparent calc(var(--bg-ring) * 2 + 2px),
+            transparent calc(var(--bg-ring) * 4 - 3px), var(--bg-color-strong) calc(var(--bg-ring) * 4), transparent calc(var(--bg-ring) * 4 + 3px),
+            transparent calc(var(--bg-ring) * 8 - 5px), var(--bg-color-strong) calc(var(--bg-ring) * 8), transparent calc(var(--bg-ring) * 8 + 5px),
+            transparent calc(var(--bg-ring) * 16 - 8px), var(--bg-color-strong) calc(var(--bg-ring) * 16), transparent calc(var(--bg-ring) * 16 + 8px),
+            transparent calc(var(--bg-ring) * 32 - 14px), var(--bg-color-strong) calc(var(--bg-ring) * 32), transparent calc(var(--bg-ring) * 32 + 14px),
+            transparent calc(var(--bg-ring) * 64 - 24px), var(--bg-color-strong) calc(var(--bg-ring) * 64), transparent calc(var(--bg-ring) * 64 + 24px));
+    background-repeat: no-repeat;
+    animation: bg-tunnel 3.2s linear(0, 0.0905 12.5%, 0.1892 25%, 0.2968 37.5%, 0.4142 50%, 0.5422 62.5%, 0.6818 75%, 0.834 87.5%, 1) infinite;
+}
+
+@keyframes bg-tunnel {
+    to { scale: 2; }
+}
+
+.has-background.bg-motion-none:is(.bg-isometric, .bg-cubes, .bg-tunnel)::before {
+    animation: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .has-background:is(.bg-isometric, .bg-cubes, .bg-tunnel)::before {
+        animation: none !important;
+    }
+}
+
+/* ==========================================================================
+   Quiet depth (the second half of BACKGROUND_DEPTH)
+   --------------------------------------------------------------------------
+   Depth said with spacing, tone and fading instead of lines sweeping over
+   the page. Each is drawn flat on the ::before layer in shares of its
+   owner's size, so it fills a page, a card or a container of any shape,
+   needs no clipping, and stands still.
+   ========================================================================== */
+
+/* Well: hairline rings, each further from the last than the one before, fading as they widen. */
+.has-background.bg-well::before {
+    background-image: radial-gradient(circle farthest-side at 50% 50%,
+        transparent calc(6% - 1px), var(--bg-color-strong) calc(6% - 1px) 6%,
+        transparent 6% calc(10% - 1px), var(--bg-color-strong) calc(10% - 1px) 10%,
+        transparent 10% calc(16% - 1px), var(--bg-color-strong) calc(16% - 1px) 16%,
+        transparent 16% calc(25% - 1px), var(--bg-color) calc(25% - 1px) 25%,
+        transparent 25% calc(39% - 1px), var(--bg-color) calc(39% - 1px) 39%,
+        transparent 39% calc(60% - 1px), var(--bg-color-soft) calc(60% - 1px) 60%,
+        transparent 60% calc(92% - 1px), var(--bg-color-soft) calc(92% - 1px) 92%,
+        transparent 92%);
+    background-repeat: no-repeat;
+}
+
+/* Halo: soft steps of light falling away from the middle, with no line at all. */
+.has-background.bg-halo::before {
+    background-image:
+        radial-gradient(circle farthest-side at 50% 50%, var(--bg-color-strong), transparent 14%),
+        radial-gradient(circle farthest-side at 50% 50%, var(--bg-color), transparent 30%),
+        radial-gradient(circle farthest-side at 50% 50%, var(--bg-color-soft), transparent 52%),
+        radial-gradient(circle farthest-side at 50% 50%, var(--bg-color-soft), transparent 85%),
+        radial-gradient(circle farthest-side at 50% 50%, transparent calc(46% - 1px), var(--bg-color) 46%, transparent calc(46% + 1px));
+    background-repeat: no-repeat;
+}
+
+/* Blocks: a lattice of cubes in outline, a hairline each, as on an isometric drawing. */
+.bg-blocks {
+    --bg-tile-x: calc(var(--bg-size) * 1.732);
+    --bg-tile-y: calc(var(--bg-size) * 3);
+    --bg-shape: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' viewBox='0 0 27.713 48' preserveAspectRatio='none'%3E%3Cpath d='M13.856 0L27.713 8V24L13.856 32L0 24V8ZM13.856 32V48M13.856 16V32M13.856 16L0 8M13.856 16L27.713 8M0 40V48M27.713 40V48M0 40L13.856 32L27.713 40M0 0V8M27.713 0V8' fill='none' stroke='%23000' stroke-width='1' vector-effect='non-scaling-stroke'/%3E%3C/svg%3E");
+}
+
+.bg-blocks:not([class*="bg-fade-"]) {
+    --bg-fade: radial-gradient(ellipse at 50% 42%, #000 18%, rgba(0, 0, 0, 0.35) 55%, transparent 92%);
+}
+
+.bg-blocks::before {
+    background-color: var(--bg-color);
+    -webkit-mask-image: var(--bg-fade), var(--bg-shape);
+    mask-image: var(--bg-fade), var(--bg-shape);
+    -webkit-mask-size: 100% 100%, var(--bg-tile-x) var(--bg-tile-y);
+    mask-size: 100% 100%, var(--bg-tile-x) var(--bg-tile-y);
+    -webkit-mask-repeat: no-repeat, repeat;
+    mask-repeat: no-repeat, repeat;
+    -webkit-mask-composite: source-in;
+    mask-composite: intersect;
+}
+
+/* ==========================================================================
+   Painted grounds (BACKGROUND_ART in Page.jsx)
+   --------------------------------------------------------------------------
+   Light, haze and grain instead of lines. Each is built light first: a wide
+   light in one colour with several eased stops so no ring shows, then a
+   second colour, then a still film grain. Colours are the tone and the
+   theme's next brand colours, mixed in oklab over the owner's own fill, so
+   they work in light and dark. All stand still.
+   ========================================================================== */
+
+.has-background {
+    --bg-next: color-mix(in oklab, var(--bg-wash-base-2) var(--bg-alpha-effective), transparent);
+    --bg-next-soft: color-mix(in oklab, var(--bg-wash-base-2) calc(var(--bg-alpha-effective) * 0.5), transparent);
+    --bg-next-strong: color-mix(in oklab, var(--bg-wash-base-2) min(100%, calc(var(--bg-alpha-effective) * 2)), transparent);
+    --bg-third: color-mix(in oklab, var(--bg-wash-base-3) var(--bg-alpha-effective), transparent);
+    --bg-third-soft: color-mix(in oklab, var(--bg-wash-base-3) calc(var(--bg-alpha-effective) * 0.5), transparent);
+    --bg-faint: color-mix(in oklab, var(--bg-tone) calc(var(--bg-alpha-effective) * 0.2), transparent);
+    --bg-grain: url("data:image/svg+xml,%3Csvg xmlns='http://www.w3.org/2000/svg' width='220' height='220'%3E%3Cfilter id='n' x='0' y='0' width='100%25' height='100%25'%3E%3CfeTurbulence type='fractalNoise' baseFrequency='0.85' numOctaves='3' stitchTiles='stitch'/%3E%3CfeColorMatrix values='0 0 0 0 0.5 0 0 0 0 0.5 0 0 0 0 0.5 0.2 0 0 0 -0.045'/%3E%3C/filter%3E%3Crect width='100%25' height='100%25' filter='url(%23n)'/%3E%3C/svg%3E");
+}
+
+/* Mist: two wide lights, the tone from the upper left and the next colour from the lower right. */
+.has-background.bg-mist::before {
+    background-image:
+        var(--bg-grain),
+        radial-gradient(ellipse 75% 60% at 22% 12%, var(--bg-color-strong) 0%, var(--bg-color) 28%, var(--bg-color-soft) 52%, var(--bg-faint) 76%, transparent 100%),
+        radial-gradient(ellipse 65% 55% at 88% 92%, var(--bg-next-strong) 0%, var(--bg-next) 30%, var(--bg-next-soft) 56%, transparent 100%);
+    background-repeat: repeat, no-repeat, no-repeat;
+}
+
+/* Paper: grain laid twice at different scales, under a light from above and a darker foot. */
+.has-background.bg-paper::before {
+    background-image:
+        var(--bg-grain),
+        var(--bg-grain),
+        radial-gradient(ellipse 90% 55% at 50% -10%, var(--bg-color) 0%, var(--bg-color-soft) 40%, var(--bg-faint) 70%, transparent 100%),
+        radial-gradient(ellipse 120% 40% at 50% 115%, var(--bg-color-soft) 0%, var(--bg-faint) 60%, transparent 100%);
+    background-size: 220px 220px, 137px 137px, auto, auto;
+    background-position: 0 0, 60px 35px, 0 0, 0 0;
+    background-repeat: repeat, repeat, no-repeat, no-repeat;
+}
+
+/* Dunes: four soft hills, each a tone deeper than the one behind it, every crest a little lit and feathered into the sky,
+   under a low light. */
+.has-background.bg-dunes::before {
+    background-image:
+        var(--bg-grain),
+        radial-gradient(ellipse 60% 42% at 28% 130%, var(--bg-color-strong) 0 80%, var(--bg-next-soft) 91%, transparent 100%),
+        radial-gradient(ellipse 64% 46% at 94% 126%, var(--bg-color) 0 80%, var(--bg-faint) 92%, transparent 100%),
+        radial-gradient(ellipse 72% 54% at 58% 124%, var(--bg-color-soft) 0 78%, var(--bg-faint) 92%, transparent 100%),
+        radial-gradient(ellipse 68% 62% at 6% 118%, var(--bg-color-soft) 0 78%, var(--bg-faint) 92%, transparent 100%),
+        radial-gradient(ellipse 70% 55% at 74% 26%, var(--bg-next) 0%, var(--bg-next-soft) 38%, var(--bg-faint) 70%, transparent 100%);
+    background-repeat: repeat, no-repeat, no-repeat, no-repeat, no-repeat, no-repeat;
+}
+
+/* Sunrise: light rising from below the lower edge through haze, a thin warm band lying across it. No line anywhere. */
+.has-background.bg-sunrise::before {
+    background-image:
+        var(--bg-grain),
+        radial-gradient(ellipse 80% 7% at 50% 86%, var(--bg-next-soft) 0%, var(--bg-faint) 55%, transparent 100%),
+        radial-gradient(ellipse 60% 46% at 50% 112%, var(--bg-next-strong) 0%, var(--bg-next) 20%, var(--bg-next-soft) 42%, var(--bg-color-soft) 62%, var(--bg-faint) 80%, transparent 100%),
+        radial-gradient(ellipse 130% 70% at 50% 118%, var(--bg-color) 0%, var(--bg-color-soft) 35%, var(--bg-faint) 65%, transparent 100%),
+        linear-gradient(to top, var(--bg-faint), transparent 60%);
+    background-repeat: repeat, no-repeat, no-repeat, no-repeat, no-repeat;
+}
+
+/* Nebula: three clouds of the brand colours crossing, with a dusting of far lights. */
+.has-background.bg-nebula::before {
+    background-image:
+        var(--bg-grain),
+        radial-gradient(circle, var(--bg-color-strong) 0.8px, transparent 1.4px),
+        radial-gradient(circle, var(--bg-next-strong) 0.6px, transparent 1.2px),
+        radial-gradient(ellipse 55% 45% at 28% 35%, var(--bg-color-strong) 0%, var(--bg-color) 30%, var(--bg-color-soft) 55%, transparent 100%),
+        radial-gradient(ellipse 50% 60% at 72% 58%, var(--bg-next) 0%, var(--bg-next-soft) 45%, transparent 100%),
+        radial-gradient(ellipse 70% 35% at 50% 88%, var(--bg-third) 0%, var(--bg-third-soft) 50%, transparent 100%);
+    background-size: 220px 220px, 173px 191px, 241px 157px, auto, auto, auto;
+    background-position: 0 0, 40px 70px, 120px 20px, 0 0, 0 0, 0 0;
+    background-repeat: repeat, repeat, repeat, no-repeat, no-repeat, no-repeat;
+}
+
+/* Ribbons: three wide folds of silk crossing the corner, each lit along one side and fading into the ground on the other. */
+.has-background.bg-ribbons::before {
+    background-image:
+        var(--bg-grain),
+        linear-gradient(116deg, transparent 46%, var(--bg-faint) 52%, var(--bg-color-soft) 58%, var(--bg-color) 63%, var(--bg-color) 64.5%, var(--bg-faint) 67%, transparent 72%),
+        linear-gradient(128deg, transparent 54%, var(--bg-next-soft) 62%, var(--bg-next) 69%, var(--bg-next) 70.5%, var(--bg-faint) 73%, transparent 78%),
+        linear-gradient(106deg, transparent 60%, var(--bg-third-soft) 70%, var(--bg-third) 78%, var(--bg-faint) 84%, transparent 92%),
+        radial-gradient(ellipse 80% 70% at 88% 84%, var(--bg-color-soft) 0%, var(--bg-faint) 50%, transparent 100%);
+    background-repeat: repeat, no-repeat, no-repeat, no-repeat, no-repeat;
+}
+
+/* ==========================================================================
+   Speed (the `backgroundSpeed` and `effectSpeed` props)
+   --------------------------------------------------------------------------
+   Every moving background names the time of one loop; slow doubles it and
+   fast halves it.
+   ========================================================================== */
+
+.bg-motion-drift { --bg-time: 8s; }
+.bg-motion-pulse { --bg-time: 5s; }
+.bg-motion-drift.bg-rings { --bg-time: 2.4s; }
+.bg-aurora { --bg-time: 16s; }
+.bg-gradient { --bg-time: 14s; }
+.bg-glow { --bg-time: 24s; }
+.bg-isometric { --bg-time: 9s; }
+.bg-cubes { --bg-time: 14s; }
+.bg-tunnel { --bg-time: 3.2s; }
+.bg-pace-slow { --bg-pace: 2; }
+.bg-pace-fast { --bg-pace: 0.5; }
+
+.has-background:is(.bg-pace-slow, .bg-pace-fast)::before {
+    animation-duration: calc(var(--bg-time, 8s) * var(--bg-pace, 1)) !important;
+}
+
+/* ==========================================================================
+   Smooth motion for the older backgrounds
+   --------------------------------------------------------------------------
+   Moving a background's position repaints the whole layer every frame and
+   steps a pixel at a time. A drifting pattern is instead one repeat larger
+   than its owner and slides by that repeat; on a page, the washes (aurora,
+   gradient, glow) are larger than the window and are moved, turned and
+   grown whole. Rings keep their own ripple.
+   ========================================================================== */
+
+.has-background.bg-motion-drift:not(.bg-rings, .bg-rays, .bg-aurora, .bg-gradient, .bg-glow, .bg-isometric, .bg-cubes, .bg-tunnel, .bg-well, .bg-halo, .bg-mist, .bg-paper, .bg-dunes, .bg-sunrise, .bg-nebula, .bg-ribbons, .bg-blocks)::before {
+    inset: calc(var(--bg-tile-y) * -1) calc(var(--bg-tile-x) * -1);
+    animation: bg-slide 8s linear infinite;
+}
+
+:is(.card, .container).has-background.bg-motion-drift:not(.bg-rings, .bg-rays, .bg-aurora, .bg-gradient, .bg-glow) {
+    overflow: clip;
+}
+
+@keyframes bg-slide {
+    to { translate: var(--bg-tile-x) var(--bg-tile-y); }
+}
+
+.page.has-background.bg-aurora::before {
+    inset: -15%;
+    animation: bg-aurora-page 16s ease-in-out infinite alternate;
+}
+
+@keyframes bg-aurora-page {
+    from { translate: -4% -3%; rotate: -3deg; scale: 1; }
+    to { translate: 4% 3%; rotate: 4deg; scale: 1.14; }
+}
+
+.page.has-background.bg-glow::before {
+    inset: -15%;
+    animation: bg-glow-page 24s ease-in-out infinite alternate;
+}
+
+@keyframes bg-glow-page {
+    from { translate: -5% -4%; scale: 1; }
+    to { translate: 5% 4%; scale: 1.18; }
+}
+
+.page.has-background.bg-gradient::before {
+    inset: -100%;
+    background-size: 100% 100%;
+    animation: bg-gradient-page 14s ease-in-out infinite alternate;
+}
+
+@keyframes bg-gradient-page {
+    from { translate: 33.333% 0; }
+    to { translate: -33.333% 0; }
+}
+
+.page.has-background.bg-motion-none:is(.bg-aurora, .bg-gradient, .bg-glow)::before,
+.has-background.bg-motion-none.bg-motion-drift::before {
+    animation: none;
+}
+
+/* ==========================================================================
+   Effects: a second layer over the pattern (the `effect` prop; BACKGROUND_EFFECTS in Page.jsx)
+   --------------------------------------------------------------------------
+   An effect is drawn in its own element (`BackgroundEffect`), which stands
+   over the ::before pattern and behind the content, takes no click and cuts
+   what it draws at its own edge, so its owner never has to clip. What moves
+   in it is an element moved with `translate`, never a repainted picture.
+   ========================================================================== */
+
+.has-effect > .bg-effect {
+    position: absolute;
+    inset: 0;
+    z-index: -1;
+    overflow: hidden;
+    border-radius: inherit;
+    pointer-events: none;
+}
+
+.page.has-effect > .bg-effect {
+    position: fixed;
+}
+
+/* An effect with a tone or a strength of its own (`effectTone`, `effectIntensity`) mixes its colours again. */
+.bg-effect:is([class*="bg-tone-"], [class*="bg-intensity-"]) {
+    --bg-alpha-effective: min(100%, calc(var(--bg-alpha) * var(--bg-alpha-scale)));
+    --bg-color: color-mix(in srgb, var(--bg-tone) var(--bg-alpha-effective), transparent);
+    --bg-color-soft: color-mix(in srgb, var(--bg-tone) calc(var(--bg-alpha-effective) * 0.5), transparent);
+    --bg-color-strong: color-mix(in srgb, var(--bg-tone) min(100%, calc(var(--bg-alpha-effective) * 2)), transparent);
+}
+
+.bg-effect > .bg-canvas {
+    display: block;
+    width: 100%;
+    height: 100%;
+}
+
+/* Meteors: eight hairline streaks across a sky turned 35 degrees. Each is brightest at its head, a small lit point,
+   and fades to nothing behind it; most are in the tone, one is lit in the next colour. They cross in turn and are
+   out of sight for more than half of their time. */
+.bg-effect {
+    --effect-scale: 1;
+}
+
+.bg-effect.bg-size-sm { --effect-scale: 0.6; }
+.bg-effect.bg-size-lg { --effect-scale: 1.7; }
+
+.bg-effect:not([class*="bg-fade-"]) {
+    --bg-fade: linear-gradient(#000, #000);
+}
+
+.bg-effect {
+    -webkit-mask-image: var(--bg-fade);
+    mask-image: var(--bg-fade);
+}
+
+.bg-effect > .bg-sky {
+    position: absolute;
+    inset: -30%;
+    rotate: 35deg;
+    container-type: size;
+}
+
+.bg-sky > i {
+    position: absolute;
+    left: -420px;
+    width: calc(var(--bg-streak, 160px) * var(--effect-scale));
+    height: 1px;
+    background-image: linear-gradient(to right, transparent, var(--bg-color-soft) 45%, var(--bg-color) 82%, var(--bg-color-strong));
+    animation: bg-meteor calc(var(--bg-time, 7s) * var(--bg-pace, 1)) cubic-bezier(0.3, 0, 0.5, 1) infinite;
+}
+
+.bg-sky > i::after {
+    content: '';
+    position: absolute;
+    top: -1.5px;
+    right: -1px;
+    width: 4px;
+    height: 4px;
+    border-radius: 50%;
+    background-image: radial-gradient(closest-side, var(--bg-color-strong) 20%, var(--bg-color-soft) 60%, transparent);
+}
+
+.bg-sky > i:nth-child(1) { top: 12%; --bg-streak: 170px; --bg-time: 7s; animation-delay: -0.5s; }
+.bg-sky > i:nth-child(2) { top: 22%; --bg-streak: 110px; --bg-time: 10s; animation-delay: -4.6s; }
+.bg-sky > i:nth-child(3) { top: 33%; --bg-streak: 220px; --bg-time: 8s; animation-delay: -2.2s; }
+.bg-sky > i:nth-child(4) { top: 44%; --bg-streak: 130px; --bg-time: 12s; animation-delay: -8.1s; }
+.bg-sky > i:nth-child(5) { top: 55%; --bg-streak: 180px; --bg-time: 9s; animation-delay: -5.4s; }
+.bg-sky > i:nth-child(6) { top: 67%; --bg-streak: 100px; --bg-time: 11s; animation-delay: -1.4s; }
+.bg-sky > i:nth-child(7) { top: 80%; --bg-streak: 240px; --bg-time: 8.5s; animation-delay: -3.3s; }
+.bg-sky > i:nth-child(8) { top: 92%; --bg-streak: 150px; --bg-time: 9.5s; animation-delay: -6.2s; }
+.bg-sky > i:nth-child(3) {
+    background-image: linear-gradient(to right, transparent, var(--bg-next-soft) 45%, var(--bg-next) 82%, var(--bg-next-strong));
+}
+
+.bg-sky > i:nth-child(3)::after {
+    background-image: radial-gradient(closest-side, var(--bg-next-strong) 20%, var(--bg-next) 60%, transparent);
+}
+
+@keyframes bg-meteor {
+    0% { opacity: 0; }
+    8% { opacity: 1; }
+    58% { opacity: 1; }
+    66%, 100% { translate: calc(100cqw + 600px) 0; opacity: 0; }
+}
+
+/* Trail: three soft dots that follow the pointer, each later than the one before. Page.jsx keeps where the
+   pointer is in --bg-x and --bg-y on the layer, once a frame; the dots ease there by time, not by frames. */
+.bg-effect > .bg-dot {
+    position: absolute;
+    top: -8px;
+    left: -8px;
+    width: 16px;
+    height: 16px;
+    border-radius: 50%;
+    background-image: radial-gradient(closest-side, var(--bg-color-strong) 40%, transparent);
+    translate: var(--bg-x, -400px) var(--bg-y, -400px);
+    transition: translate 80ms linear;
+    will-change: translate;
+}
+
+.bg-effect > .bg-dot:nth-child(2) {
+    top: -16px;
+    left: -16px;
+    width: 32px;
+    height: 32px;
+    background-image: radial-gradient(closest-side, var(--bg-color), transparent);
+    transition: translate 260ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.bg-effect > .bg-dot:nth-child(3) {
+    top: -30px;
+    left: -30px;
+    width: 60px;
+    height: 60px;
+    background-image: radial-gradient(closest-side, var(--bg-color-soft), transparent);
+    transition: translate 520ms cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+.bg-motion-none > .bg-effect > .bg-sky > i,
+.bg-effect.bg-effect-still > .bg-sky > i {
+    animation: none;
+    opacity: 0;
+}
+
+.bg-effect.bg-effect-still > .bg-sky > i:nth-child(odd) {
+    opacity: 1;
+    translate: 30cqw 0;
+}
+
+.bg-effect.bg-effect-still > .bg-sky > i:nth-child(1) { translate: 62cqw 0; }
+.bg-effect.bg-effect-still > .bg-sky > i:nth-child(5) { translate: 14cqw 0; }
+.bg-effect.bg-effect-still > .bg-sky > i:nth-child(7) { translate: 78cqw 0; }
+
+.bg-effect-still > .bg-dot {
+    transition: none;
+}
+
+@media (prefers-reduced-motion: reduce) {
+    .bg-sky > i {
+        animation: none !important;
+    }
+
+    .bg-effect > .bg-dot {
+        display: none;
+    }
+}
+
+/* Well drifting: the rings grow outward from the middle. Each ring sits 1.58 times further out than the one inside it, so
+   after one loop every ring stands where the next one stood and the loop never jumps; a ring fades in as it leaves the
+   middle and out as it passes the edge, like the rings' own ripple. */
+@property --bg-grow {
+    syntax: '<number>';
+    inherits: false;
+    initial-value: 0;
+}
+
+@keyframes bg-well-grow {
+    to { --bg-grow: 1; }
+}
+
+.has-background.bg-well.bg-motion-drift::before {
+    background-image: radial-gradient(circle farthest-side at 50% 50%,
+        transparent calc(calc(92% * pow(1.58, calc(var(--bg-grow) - 8))) - 1px), color-mix(in srgb, var(--bg-color-strong) calc(100% * clamp(0, min(1.25 - 0.6 * pow(1.58, calc(var(--bg-grow) - 8)), (1.58 - pow(1.58, calc(var(--bg-grow) - 8))) * 2.5), 1) * clamp(0, (pow(1.58, calc(var(--bg-grow) - 8)) - 0.025) * 30, 1)), transparent) calc(calc(92% * pow(1.58, calc(var(--bg-grow) - 8))) - 1px) calc(92% * pow(1.58, calc(var(--bg-grow) - 8))), transparent calc(92% * pow(1.58, calc(var(--bg-grow) - 8))),
+        transparent calc(calc(92% * pow(1.58, calc(var(--bg-grow) - 7))) - 1px), color-mix(in srgb, var(--bg-color-strong) calc(100% * clamp(0, min(1.25 - 0.6 * pow(1.58, calc(var(--bg-grow) - 7)), (1.58 - pow(1.58, calc(var(--bg-grow) - 7))) * 2.5), 1) * clamp(0, (pow(1.58, calc(var(--bg-grow) - 7)) - 0.025) * 30, 1)), transparent) calc(calc(92% * pow(1.58, calc(var(--bg-grow) - 7))) - 1px) calc(92% * pow(1.58, calc(var(--bg-grow) - 7))), transparent calc(92% * pow(1.58, calc(var(--bg-grow) - 7))),
+        transparent calc(calc(92% * pow(1.58, calc(var(--bg-grow) - 6))) - 1px), color-mix(in srgb, var(--bg-color-strong) calc(100% * clamp(0, min(1.25 - 0.6 * pow(1.58, calc(var(--bg-grow) - 6)), (1.58 - pow(1.58, calc(var(--bg-grow) - 6))) * 2.5), 1) * clamp(0, (pow(1.58, calc(var(--bg-grow) - 6)) - 0.025) * 30, 1)), transparent) calc(calc(92% * pow(1.58, calc(var(--bg-grow) - 6))) - 1px) calc(92% * pow(1.58, calc(var(--bg-grow) - 6))), transparent calc(92% * pow(1.58, calc(var(--bg-grow) - 6))),
+        transparent calc(calc(92% * pow(1.58, calc(var(--bg-grow) - 5))) - 1px), color-mix(in srgb, var(--bg-color-strong) calc(100% * clamp(0, min(1.25 - 0.6 * pow(1.58, calc(var(--bg-grow) - 5)), (1.58 - pow(1.58, calc(var(--bg-grow) - 5))) * 2.5), 1) * clamp(0, (pow(1.58, calc(var(--bg-grow) - 5)) - 0.025) * 30, 1)), transparent) calc(calc(92% * pow(1.58, calc(var(--bg-grow) - 5))) - 1px) calc(92% * pow(1.58, calc(var(--bg-grow) - 5))), transparent calc(92% * pow(1.58, calc(var(--bg-grow) - 5))),
+        transparent calc(calc(92% * pow(1.58, calc(var(--bg-grow) - 4))) - 1px), color-mix(in srgb, var(--bg-color-strong) calc(100% * clamp(0, min(1.25 - 0.6 * pow(1.58, calc(var(--bg-grow) - 4)), (1.58 - pow(1.58, calc(var(--bg-grow) - 4))) * 2.5), 1) * clamp(0, (pow(1.58, calc(var(--bg-grow) - 4)) - 0.025) * 30, 1)), transparent) calc(calc(92% * pow(1.58, calc(var(--bg-grow) - 4))) - 1px) calc(92% * pow(1.58, calc(var(--bg-grow) - 4))), transparent calc(92% * pow(1.58, calc(var(--bg-grow) - 4))),
+        transparent calc(calc(92% * pow(1.58, calc(var(--bg-grow) - 3))) - 1px), color-mix(in srgb, var(--bg-color-strong) calc(100% * clamp(0, min(1.25 - 0.6 * pow(1.58, calc(var(--bg-grow) - 3)), (1.58 - pow(1.58, calc(var(--bg-grow) - 3))) * 2.5), 1) * clamp(0, (pow(1.58, calc(var(--bg-grow) - 3)) - 0.025) * 30, 1)), transparent) calc(calc(92% * pow(1.58, calc(var(--bg-grow) - 3))) - 1px) calc(92% * pow(1.58, calc(var(--bg-grow) - 3))), transparent calc(92% * pow(1.58, calc(var(--bg-grow) - 3))),
+        transparent calc(calc(92% * pow(1.58, calc(var(--bg-grow) - 2))) - 1px), color-mix(in srgb, var(--bg-color-strong) calc(100% * clamp(0, min(1.25 - 0.6 * pow(1.58, calc(var(--bg-grow) - 2)), (1.58 - pow(1.58, calc(var(--bg-grow) - 2))) * 2.5), 1) * clamp(0, (pow(1.58, calc(var(--bg-grow) - 2)) - 0.025) * 30, 1)), transparent) calc(calc(92% * pow(1.58, calc(var(--bg-grow) - 2))) - 1px) calc(92% * pow(1.58, calc(var(--bg-grow) - 2))), transparent calc(92% * pow(1.58, calc(var(--bg-grow) - 2))),
+        transparent calc(calc(92% * pow(1.58, calc(var(--bg-grow) - 1))) - 1px), color-mix(in srgb, var(--bg-color-strong) calc(100% * clamp(0, min(1.25 - 0.6 * pow(1.58, calc(var(--bg-grow) - 1)), (1.58 - pow(1.58, calc(var(--bg-grow) - 1))) * 2.5), 1) * clamp(0, (pow(1.58, calc(var(--bg-grow) - 1)) - 0.025) * 30, 1)), transparent) calc(calc(92% * pow(1.58, calc(var(--bg-grow) - 1))) - 1px) calc(92% * pow(1.58, calc(var(--bg-grow) - 1))), transparent calc(92% * pow(1.58, calc(var(--bg-grow) - 1))),
+        transparent calc(calc(92% * pow(1.58, calc(var(--bg-grow) - 0))) - 1px), color-mix(in srgb, var(--bg-color-strong) calc(100% * clamp(0, min(1.25 - 0.6 * pow(1.58, calc(var(--bg-grow) - 0)), (1.58 - pow(1.58, calc(var(--bg-grow) - 0))) * 2.5), 1) * clamp(0, (pow(1.58, calc(var(--bg-grow) - 0)) - 0.025) * 30, 1)), transparent) calc(calc(92% * pow(1.58, calc(var(--bg-grow) - 0))) - 1px) calc(92% * pow(1.58, calc(var(--bg-grow) - 0))), transparent calc(92% * pow(1.58, calc(var(--bg-grow) - 0))));
+    animation: bg-well-grow var(--bg-time) linear infinite;
+}
+
+.bg-motion-drift.bg-well { --bg-time: 7s; }
+
+/* The quiet and drawn grounds are one picture, not a tile, so sliding them by a tile would jump at every loop. Drifting,
+   they sway instead: a little larger than their owner, moved and grown slowly one way and back. */
+@keyframes bg-sway {
+    from { translate: -1.5% -1%; scale: 1.04; }
+    to { translate: 1.5% 1%; scale: 1.09; }
+}
+
+.has-background.bg-motion-drift:is(.bg-halo, .bg-mist, .bg-paper, .bg-dunes, .bg-sunrise, .bg-nebula, .bg-ribbons, .bg-blocks)::before {
+    inset: -6%;
+    animation: bg-sway var(--bg-time) ease-in-out infinite alternate;
+}
+
+.bg-motion-drift:is(.bg-halo, .bg-mist, .bg-paper, .bg-dunes, .bg-sunrise, .bg-nebula, .bg-ribbons, .bg-blocks) { --bg-time: 18s; }

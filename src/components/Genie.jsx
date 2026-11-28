@@ -3,6 +3,8 @@ import { createPortal } from 'react-dom';
 import { useTheme } from '@contexts/ThemeContext';
 import { Card } from './Card';
 
+let genieOpened = 0;
+
 // Simple global z-index counter for nested Genies
 let globalGenieZIndex = 999999;
 
@@ -152,6 +154,10 @@ export const Genie = forwardRef(({
     return effectiveTheme.currentTheme;
   }, [theme, triggerRef, effectiveTheme.currentTheme, visible]); // Add visible to re-check when Genie opens
   const containerRef = useRef(null);
+  // The order Genies were opened in, so a Genie opened from inside another (a picker in a panel) does not close it.
+  const openedRef = useRef(0);
+  if (visible && !openedRef.current) openedRef.current = ++genieOpened;
+  if (!visible && openedRef.current) openedRef.current = 0;
   
   // Simple z-index management for nested Genies
   const [assignedZIndex, setAssignedZIndex] = useState(null);
@@ -189,6 +195,9 @@ export const Genie = forwardRef(({
     if (!visible || !closeOnClickOutside) return;
 
     const handleClickOutside = (e) => {
+      // A click inside a Genie opened after this one is inside something opened from it, not outside it.
+      const other = e.target.closest?.('[data-genie-opened]');
+      if (other && other !== containerRef.current && Number(other.dataset.genieOpened) > openedRef.current) return;
       // Only close if click is outside Genie and target is still in DOM
       if (containerRef.current && 
           !containerRef.current.contains(e.target) && 
@@ -629,6 +638,7 @@ export const Genie = forwardRef(({
           aria-label={shouldShow ? ariaLabel : undefined}
           aria-labelledby={shouldShow ? ariaLabelledBy : undefined}
           data-genie-portal="true"
+          data-genie-opened={openedRef.current || undefined}
           tabIndex={-1}
           style={{ 
             ...style, 

@@ -337,13 +337,17 @@
 }
 
 /* ===== List: rows on hairlines; title and summary lead, short values trail and drop below when narrow ===== */
+/* The list fills as many columns as fit: one on a narrow Data, two or more side by side as it grows wider. Each item is
+   its own size container, so its row stacks by the item's width, not the whole list's. */
 .container.data-list {
-    display: flex;
-    flex-direction: column;
+    display: grid;
+    grid-template-columns: repeat(auto-fill, minmax(min(100%, 24rem), 1fr));
+    column-gap: var(--spacing-lg);
     overflow: visible;
 }
 
 .data-list .card.data-list-item {
+    container-type: inline-size;
     width: 100%;
     border: none;
     border-bottom: 1px solid var(--border-color);

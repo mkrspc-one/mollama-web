@@ -1,4 +1,5 @@
 import React, { forwardRef, useCallback, useEffect, useMemo, useRef, useState } from 'react';
+import { flushSync } from 'react-dom';
 import { ThemeProvider, useTheme } from '@contexts/ThemeContext';
 import Card from './Card';
 import Container from './Container';
@@ -10,6 +11,12 @@ import Input from './Input';
 import Icon from './Icon';
 import { useGeniePortal } from './Genie';
 import './styles/Data.css';
+
+// With the rows-glide effect on, a sort or a page change is shown as a view transition.
+const glide = (change) => {
+    if (!document.startViewTransition || !document.body.classList.contains('fx-rows-glide')) return change();
+    return document.startViewTransition(() => flushSync(change));
+};
 
 /**
  * Data - Flexible data display component with multiple variants
@@ -1190,7 +1197,7 @@ export const Data = forwardRef(({
                     size={getButtonSize()}
                     page={page}
                     pages={totalFilteredPages}
-                    onPage={setPage}
+                    onPage={(number) => glide(() => setPage(number))}
                     pageSize={pageSize}
                     pageSizes={[5, 10, 20, 50, 100]}
                     onPageSize={(chosen) => {
@@ -1202,7 +1209,7 @@ export const Data = forwardRef(({
                         <Select
                             size={getButtonSize()}
                             value={getCurrentSortValue()}
-                            onChange={(chosen) => handleSortChange(chosen?.target?.value ?? chosen)}
+                            onChange={(chosen) => glide(() => handleSortChange(chosen?.target?.value ?? chosen))}
                             options={getSortOptions()}
                             placeholder="Sort by..."
                         />

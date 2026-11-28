@@ -1,0 +1,501 @@
+/* Motion effects a person can switch on or off (EFFECTS in contexts/ThemeContext.jsx). Each one applies only under
+   its body class, which ThemeContext never sets while the system asks for reduced motion. Colours are theme
+   variables only. Nothing here is drawn over the page: what fills a page (meteors, the pointer trail) is a
+   background in Page.css. No element class may start with `fx-`, since those are the names of the body classes. */
+
+@property --fx-angle {
+    syntax: '<angle>';
+    inherits: false;
+    initial-value: 0deg;
+}
+
+/* Where the pointer is, written by components/Effects.jsx on the element under it. They do not pass down, so
+   moving the pointer restyles that one element and none of its children. */
+@property --fx-x { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --fx-y { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --fx-tilt-x { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+@property --fx-tilt-y { syntax: '<angle>'; inherits: false; initial-value: 0deg; }
+@property --fx-mx { syntax: '<length>'; inherits: false; initial-value: 0px; }
+@property --fx-my { syntax: '<length>'; inherits: false; initial-value: 0px; }
+
+body {
+    --fx-in: var(--motion-in, 150ms);
+    --fx-out: var(--motion-out, 120ms);
+    --fx-panel: var(--motion-panel, 200ms);
+    --fx-ease: var(--ease, cubic-bezier(0.2, 0.8, 0.2, 1));
+    --fx-spring: linear(0, 0.009, 0.035 2.1%, 0.141 4.4%, 0.723 12.9%, 0.938 16.7%, 1.017, 1.077, 1.121, 1.149 24.3%,
+        1.159, 1.163, 1.161, 1.154 29.9%, 1.129 32.8%, 1.051 39.6%, 1.017 43.1%, 0.991, 0.977 51%, 0.974 53.8%,
+        0.975 57.1%, 0.997 69.8%, 1.003 76.9%, 1.004 83.8%, 1);
+}
+
+@keyframes fx-fade-in {
+    from { opacity: 0; }
+}
+
+@keyframes fx-fade-out {
+    to { opacity: 0; }
+}
+
+@keyframes fx-rise {
+    from { opacity: 0; translate: 0 14px; }
+}
+
+@keyframes fx-turn {
+    to { --fx-angle: 360deg; }
+}
+
+/* ===== Notifications ===== */
+.notification-item {
+    padding-bottom: var(--spacing-sm);
+}
+
+.notification-fold {
+    min-height: 0;
+}
+
+.notification-leaving {
+    display: none;
+}
+
+.notification-leaving .notification {
+    pointer-events: none !important;
+}
+
+.notification-bar {
+    display: none;
+}
+
+body.fx-toast-exit .notification-item {
+    display: grid;
+    grid-template-rows: 1fr;
+    transition: grid-template-rows var(--fx-panel) var(--fx-ease), padding-bottom var(--fx-panel) var(--fx-ease),
+        opacity var(--fx-out) var(--fx-ease);
+}
+
+body.fx-toast-exit .notification-leaving {
+    grid-template-rows: 0fr;
+    padding-bottom: 0;
+    opacity: 0;
+}
+
+body.fx-toast-bar .notification-display .card.notification {
+    position: relative;
+}
+
+body.fx-toast-bar .notification-bar {
+    position: absolute;
+    right: 12px;
+    bottom: 3px;
+    left: 12px;
+    display: block;
+    height: 2px;
+    border-radius: 2px;
+    background-color: var(--toast-tone, var(--primary-color));
+    transform-origin: left center;
+    animation: fx-toast-bar linear forwards;
+}
+
+@keyframes fx-toast-bar {
+    to { transform: scaleX(0); }
+}
+
+body.fx-confetti .notification-item:has(.notification-success) {
+    position: relative;
+}
+
+body.fx-confetti .notification-item:has(.notification-success)::after {
+    content: '';
+    position: absolute;
+    top: 45%;
+    left: 30px;
+    width: 5px;
+    height: 5px;
+    border-radius: 50%;
+    box-shadow: -38px -26px 0 var(--primary-color), 34px -32px 0 var(--secondary-color), -14px -46px 0 var(--tertiary-color),
+        48px -8px 0 var(--success-color), -52px 4px 0 var(--warning-color), 22px 30px 0 var(--primary-color),
+        -30px 28px 0 var(--secondary-color), 4px 44px 0 var(--success-color), 60px 18px 0 var(--tertiary-color),
+        -58px -18px 0 var(--success-color), 12px -58px 0 var(--warning-color), -8px 20px 0 var(--tertiary-color);
+    pointer-events: none;
+    animation: fx-confetti 900ms var(--fx-ease) forwards;
+}
+
+@keyframes fx-confetti {
+    from { scale: 0.05; opacity: 1; }
+    60% { opacity: 1; }
+    to { scale: 1; opacity: 0; translate: 0 16px; }
+}
+
+body.fx-toast-swipe .notification-item {
+    cursor: grab;
+    touch-action: pan-y;
+    user-select: none;
+}
+
+body.fx-toast-swipe .notification-item.notification-held {
+    cursor: grabbing;
+}
+
+body.fx-toast-swipe .notification-item:not(.notification-held) {
+    transition: translate var(--fx-panel) var(--fx-ease), grid-template-rows var(--fx-panel) var(--fx-ease),
+        padding-bottom var(--fx-panel) var(--fx-ease), opacity var(--fx-out) var(--fx-ease);
+}
+
+/* ===== Floating button helpers ===== */
+.fab-container .fab-actions-leaving {
+    display: none;
+}
+
+:is(body.fx-fab-stagger, body.fx-fab-spring) .fab-container .fab-actions {
+    animation: none;
+}
+
+.fab-container .fab-actions-down { --fx-from: 0 -8px; }
+.fab-container .fab-actions-up { --fx-from: 0 8px; }
+.fab-container .fab-actions-right { --fx-from: -8px 0; }
+.fab-container .fab-actions-left { --fx-from: 8px 0; }
+
+body.fx-fab-stagger .fab-container .fab-actions-group {
+    animation: fx-fab-in var(--fx-panel) var(--fx-ease) backwards;
+}
+
+body.fx-fab-spring .fab-container .fab-actions-group {
+    animation: fx-fab-pop 520ms var(--fx-spring) backwards;
+}
+
+:is(body.fx-fab-stagger, body.fx-fab-spring) .fab-container .fab-actions-group:nth-child(2) { animation-delay: 30ms; }
+:is(body.fx-fab-stagger, body.fx-fab-spring) .fab-container .fab-actions-group:nth-child(3) { animation-delay: 60ms; }
+:is(body.fx-fab-stagger, body.fx-fab-spring) .fab-container .fab-actions-group:nth-child(4) { animation-delay: 90ms; }
+:is(body.fx-fab-stagger, body.fx-fab-spring) .fab-container .fab-actions-group:nth-child(5) { animation-delay: 120ms; }
+:is(body.fx-fab-stagger, body.fx-fab-spring) .fab-container .fab-actions-group:nth-child(n + 6) { animation-delay: 150ms; }
+
+:is(body.fx-fab-stagger, body.fx-fab-spring) .fab-container .fab-actions-leaving {
+    display: flex;
+    pointer-events: none;
+    animation: fx-fade-out var(--fx-out) var(--fx-ease) forwards;
+}
+
+:is(body.fx-fab-stagger, body.fx-fab-spring) .fab-container .fab-actions-leaving .fab-actions-group {
+    animation: none;
+}
+
+@keyframes fx-fab-in {
+    from { opacity: 0; translate: var(--fx-from, 0 -8px); scale: 0.9; }
+}
+
+@keyframes fx-fab-pop {
+    from { opacity: 0; translate: var(--fx-from, 0 -8px); scale: 0.4; }
+    30% { opacity: 1; }
+}
+
+/* ===== Tree, rails, dropdowns, rows ===== */
+body.fx-tree-reveal .tree-node:not(.tree-node-level-0) {
+    animation: fx-tree-in var(--fx-in) var(--fx-ease);
+}
+
+@keyframes fx-tree-in {
+    from { opacity: 0; translate: 0 -4px; }
+}
+
+.tree-branch {
+    display: grid;
+    grid-template-rows: 1fr;
+    animation: fx-branch-open var(--fx-panel) var(--fx-ease);
+}
+
+.tree-branch > .tree-branch-fold {
+    min-height: 0;
+    animation: fx-branch-clip var(--fx-panel);
+}
+
+.tree-branch.tree-branch-closing {
+    animation: fx-branch-close var(--fx-panel) var(--fx-ease) forwards;
+}
+
+.tree-branch.tree-branch-closing > .tree-branch-fold {
+    overflow: hidden;
+}
+
+@keyframes fx-branch-open {
+    from { grid-template-rows: 0fr; opacity: 0; }
+}
+
+@keyframes fx-branch-close {
+    to { grid-template-rows: 0fr; opacity: 0; }
+}
+
+@keyframes fx-branch-clip {
+    from, to { overflow: hidden; }
+}
+
+body.fx-rail-slide .page-rail-left > .button-group-container + .button-group-container {
+    animation: fx-rail-in var(--fx-panel) var(--fx-ease);
+}
+
+@keyframes fx-rail-in {
+    from { opacity: 0; translate: -8px 0; }
+}
+
+.select-dropdown-leaving {
+    pointer-events: none;
+    animation: fx-fade-out var(--fx-out) var(--fx-ease) forwards !important;
+}
+
+body.fx-rows-fade:not(.fx-rows-glide, .fx-rows-stagger) :is(.data-list-item, .table-body tr),
+body.fx-rows-fade:not(.fx-rows-glide, .fx-rows-stagger, .fx-card-stagger, .fx-card-scroll) .data-card-item {
+    animation: fx-fade-in var(--fx-panel) var(--fx-ease);
+}
+
+body.fx-rows-stagger:not(.fx-rows-glide) :is(.data-list-item, .table-body tr),
+body.fx-rows-stagger:not(.fx-rows-glide, .fx-card-stagger, .fx-card-scroll) .data-card-item {
+    animation: fx-rise 360ms var(--fx-ease) backwards;
+}
+
+body.fx-rows-stagger :is(.data-list-item, .table-body tr, .data-card-item):nth-child(2) { animation-delay: 40ms; }
+body.fx-rows-stagger :is(.data-list-item, .table-body tr, .data-card-item):nth-child(3) { animation-delay: 80ms; }
+body.fx-rows-stagger :is(.data-list-item, .table-body tr, .data-card-item):nth-child(4) { animation-delay: 120ms; }
+body.fx-rows-stagger :is(.data-list-item, .table-body tr, .data-card-item):nth-child(5) { animation-delay: 160ms; }
+body.fx-rows-stagger :is(.data-list-item, .table-body tr, .data-card-item):nth-child(6) { animation-delay: 200ms; }
+body.fx-rows-stagger :is(.data-list-item, .table-body tr, .data-card-item):nth-child(7) { animation-delay: 240ms; }
+body.fx-rows-stagger :is(.data-list-item, .table-body tr, .data-card-item):nth-child(n + 8) { animation-delay: 280ms; }
+
+body.fx-rows-glide :is(.data-list-item, .data-card-item, .table-body tr) {
+    view-transition-name: match-element;
+    view-transition-class: fx-row;
+}
+
+/* The pictures a view transition shows lie over the page while it runs; clicks go through them. */
+::view-transition {
+    pointer-events: none;
+}
+
+::view-transition-group(.fx-row) {
+    animation-duration: 320ms;
+    animation-timing-function: cubic-bezier(0.2, 0.8, 0.2, 1);
+}
+
+/* ===== Pages and cards ===== */
+body.fx-page-cross::view-transition-old(root),
+body.fx-page-cross::view-transition-new(root) {
+    animation-duration: 260ms;
+}
+
+body.fx-page-enter:not(.fx-page-cross) .page {
+    animation: fx-fade-in 280ms var(--fx-ease);
+}
+
+body.fx-card-stagger .page .card:not(.genie-content, .notification, .genie-container *) {
+    animation: fx-rise 420ms var(--fx-ease) backwards;
+}
+
+body.fx-card-stagger .page .card:not(.genie-content, .notification, .genie-container *):nth-child(2) { animation-delay: 60ms; }
+body.fx-card-stagger .page .card:not(.genie-content, .notification, .genie-container *):nth-child(3) { animation-delay: 120ms; }
+body.fx-card-stagger .page .card:not(.genie-content, .notification, .genie-container *):nth-child(4) { animation-delay: 180ms; }
+body.fx-card-stagger .page .card:not(.genie-content, .notification, .genie-container *):nth-child(5) { animation-delay: 240ms; }
+body.fx-card-stagger .page .card:not(.genie-content, .notification, .genie-container *):nth-child(6) { animation-delay: 300ms; }
+body.fx-card-stagger .page .card:not(.genie-content, .notification, .genie-container *):nth-child(n + 7) { animation-delay: 360ms; }
+
+@supports (animation-timeline: view()) {
+    body.fx-card-scroll .page .card:not(.genie-content, .notification, .genie-container *) {
+        animation: fx-rise linear both;
+        animation-delay: 0s !important;
+        animation-timeline: view();
+        animation-range: entry 0% entry 25%;
+    }
+}
+
+body.fx-card-beam .page .card:not(.genie-content, .notification, .genie-container *):hover::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    padding: 2px;
+    border-radius: inherit;
+    background: conic-gradient(from var(--fx-angle), transparent 0 62%, var(--primary-color) 82%,
+        var(--primary-accent-color, var(--secondary-color)) 94%, transparent 100%);
+    -webkit-mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    mask: linear-gradient(#000 0 0) content-box, linear-gradient(#000 0 0);
+    -webkit-mask-composite: xor;
+    mask-composite: exclude;
+    pointer-events: none;
+    animation: fx-turn 2.4s linear infinite;
+}
+
+body.fx-card-tilt .page .card.themed-card-hover:not(.genie-content, .notification, .genie-container *, .no-hover-transform):hover {
+    transform: perspective(900px) rotateX(var(--fx-tilt-x, 0deg)) rotateY(var(--fx-tilt-y, 0deg));
+    transition: transform 140ms linear, border-color var(--fx-out) var(--fx-ease), box-shadow var(--fx-out) var(--fx-ease);
+}
+
+body.fx-card-spotlight .page .card:not(.genie-content, .notification, .genie-container *):hover {
+    background-image: radial-gradient(260px circle at var(--fx-x, 50%) var(--fx-y, 50%),
+        color-mix(in srgb, var(--primary-color) 16%, transparent), transparent 70%);
+}
+
+/* ===== Controls ===== */
+body.fx-genie-spring .genie-container:not(.visible, .animation-fade, .animation-slide-up, .animation-slide-down) {
+    transform: scale(0.9);
+}
+
+body.fx-genie-spring .genie-container.visible {
+    transition: opacity var(--fx-panel) var(--fx-ease), transform 460ms var(--fx-spring), visibility 0s;
+}
+
+/* One transition list for a button, whichever of these effects are on, so none of them replaces another's. */
+body:is(.fx-button-spring, .fx-magnetic, .fx-dock-magnify) .button.themed-button {
+    transition: background-color var(--fx-out) var(--fx-ease), border-color var(--fx-out) var(--fx-ease),
+        color var(--fx-out) var(--fx-ease), box-shadow var(--fx-out) var(--fx-ease),
+        transform var(--fx-press-time, var(--fx-out)) var(--fx-press-ease, var(--fx-ease)),
+        translate 180ms var(--fx-ease), scale 180ms var(--fx-ease);
+}
+
+body.fx-button-spring {
+    --fx-press-time: 480ms;
+    --fx-press-ease: var(--fx-spring);
+}
+
+body.fx-button-spring .button.themed-button:active:not(:disabled) {
+    transform: scale(0.93);
+    transition-duration: 80ms;
+    transition-timing-function: var(--fx-ease);
+}
+
+body.fx-magnetic .button.themed-button:not(.floating-action-button) {
+    translate: var(--fx-mx, 0px) var(--fx-my, 0px);
+}
+
+body.fx-dock-magnify :is(.page-rail, .fab-actions) .button.themed-button:hover {
+    scale: 1.3;
+}
+
+body.fx-dock-magnify .page-rail .button.themed-button:has(+ .button:hover),
+body.fx-dock-magnify .page-rail .button.themed-button:hover + .button {
+    scale: 1.12;
+}
+
+@property --fx-ripple {
+    syntax: '<percentage>';
+    inherits: false;
+    initial-value: 0%;
+}
+
+body.fx-click-ripple .button.themed-button[data-ripple]::before {
+    content: '';
+    position: absolute;
+    inset: 0;
+    border-radius: inherit;
+    background-image: radial-gradient(circle at var(--fx-px, 50%) var(--fx-py, 50%), transparent calc(var(--fx-ripple) - 14%),
+        color-mix(in srgb, currentColor 30%, transparent) var(--fx-ripple), transparent calc(var(--fx-ripple) + 1%));
+    pointer-events: none;
+    animation: fx-ripple 560ms var(--fx-ease) forwards;
+}
+
+@keyframes fx-ripple {
+    from { --fx-ripple: 0%; opacity: 1; }
+    to { --fx-ripple: 130%; opacity: 0; }
+}
+
+@media (hover: hover) and (pointer: fine) {
+    body.fx-button-shine .button.themed-button:not(.themed-button-variant-ghost, :disabled):hover {
+        background-image: linear-gradient(110deg, transparent 20%,
+            color-mix(in srgb, var(--text-contrast-color, var(--surface-color)) 34%, transparent) 50%, transparent 80%);
+        background-repeat: no-repeat;
+        background-size: 60% 100%;
+        background-position: 250% 0;
+        animation: fx-shine 700ms var(--fx-ease);
+    }
+}
+
+@keyframes fx-shine {
+    from { background-position: -150% 0; }
+}
+
+body.fx-switch-squash .switch-thumb {
+    transition: transform var(--fx-in) var(--fx-ease), scale var(--fx-in) var(--fx-ease), background-color var(--fx-out) var(--fx-ease);
+}
+
+body.fx-switch-squash .switch-container:active .switch-thumb {
+    scale: 1.35 0.9;
+}
+
+@supports (anchor-scope: --fx-chosen) {
+    body.fx-group-slide .button-group {
+        position: relative;
+        anchor-scope: --fx-chosen;
+    }
+
+    body.fx-group-slide .button-group > .button.selected {
+        anchor-name: --fx-chosen;
+    }
+
+    body.fx-group-slide .button-group:has(> .button.selected)::after {
+        content: '';
+        position: absolute;
+        position-anchor: --fx-chosen;
+        top: calc(anchor(bottom) - 4px);
+        left: calc(anchor(left) + anchor-size(width) * 0.25);
+        width: calc(anchor-size(width) * 0.5);
+        height: 3px;
+        border-radius: 3px;
+        background-color: var(--primary-accent-color, var(--primary-color));
+        pointer-events: none;
+        transition: top 420ms var(--fx-spring), left 420ms var(--fx-spring), width 420ms var(--fx-spring);
+    }
+}
+
+/* ===== Text and numbers =====
+   A heading has one `animation` list with a slot for each effect, so switching one on or hovering never restarts
+   another. Typography's own animations (the `animation` prop) are left alone. */
+body:is(.fx-text-reveal, .fx-gradient-text, .fx-glitch-text) .page :is(h1, h2).typography:not([class*="typography-animation"]) {
+    animation: var(--fx-text-1, none 0s), var(--fx-text-2, none 0s), var(--fx-text-3, none 0s);
+}
+
+body.fx-text-reveal .page :is(h1, h2).typography {
+    --fx-text-1: fx-focus-in 560ms var(--fx-ease) backwards;
+}
+
+body.fx-gradient-text .page h1.typography:not([class*="typography-animation"]) {
+    --fx-text-2: fx-gradient-text 7s linear infinite;
+    background-image: linear-gradient(90deg, var(--primary-color), var(--secondary-color), var(--tertiary-color), var(--primary-color));
+    background-size: 300% 100%;
+    -webkit-background-clip: text;
+    background-clip: text;
+    color: transparent;
+    -webkit-text-fill-color: transparent;
+}
+
+body.fx-glitch-text .page :is(h1, h2).typography:hover {
+    --fx-text-3: fx-glitch 360ms steps(2, jump-none) 2;
+}
+
+@keyframes fx-focus-in {
+    from { opacity: 0; filter: blur(10px); }
+}
+
+@keyframes fx-gradient-text {
+    to { background-position: 300% 0; }
+}
+
+body.fx-progress-shimmer .progress-fill {
+    position: relative;
+    overflow: hidden;
+}
+
+body.fx-progress-shimmer .progress-fill::after {
+    content: '';
+    position: absolute;
+    inset: 0;
+    background-image: linear-gradient(100deg, transparent 30%,
+        color-mix(in srgb, var(--text-contrast-color, var(--surface-color)) 45%, transparent) 50%, transparent 70%);
+    translate: -100% 0;
+    animation: fx-progress-shimmer 1.8s ease-in-out infinite;
+}
+
+@keyframes fx-progress-shimmer {
+    to { translate: 100% 0; }
+}
+
+@keyframes fx-glitch {
+    0% { translate: 0 0; text-shadow: none; }
+    25% { translate: -2px 1px; text-shadow: 2px 0 var(--primary-color), -2px 0 var(--secondary-color); }
+    50% { translate: 2px -1px; text-shadow: -2px 0 var(--tertiary-color), 2px 0 var(--primary-color); }
+    75% { translate: -1px -1px; text-shadow: 1px 0 var(--secondary-color), -1px 0 var(--tertiary-color); }
+    100% { translate: 0 0; text-shadow: none; }
+}

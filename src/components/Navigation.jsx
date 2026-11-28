@@ -151,6 +151,15 @@ export const Navigation = ({
             });
 
             items.push({
+                id: 'arena',
+                label: 'Arena',
+                icon: 'FiGitMerge',
+                path: '/arena',
+                roles: ['USER', 'CREATOR', 'SUPER_CREATOR', 'ADMIN', 'OWNER'],
+                requireAuth: true
+            });
+
+            items.push({
                 id: 'models',
                 label: 'Models',
                 icon: 'FiBox',

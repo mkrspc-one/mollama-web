@@ -165,6 +165,16 @@ export const FloatingActionButton = forwardRef(({
             document.removeEventListener('keydown', escape);
         };
     }, [helpers, unfolded]);
+    // Folded helpers stay drawn while they fade out.
+    const [drawn, setDrawn] = useState(false);
+    useEffect(() => {
+        if (unfolded) {
+            setDrawn(true);
+            return undefined;
+        }
+        const timer = setTimeout(() => setDrawn(false), 160);
+        return () => clearTimeout(timer);
+    }, [unfolded]);
 
     // Generate CSS classes
     const getVariantClass = () => {
@@ -663,8 +673,8 @@ export const FloatingActionButton = forwardRef(({
             )}
 
             {/* Helper buttons, unfolded away from the FAB's edge */}
-            {helpers && unfolded && (
-                <div className={`fab-actions fab-actions-${unfoldTo}`} role="menu">
+            {helpers && (unfolded || drawn) && (
+                <div className={`fab-actions fab-actions-${unfoldTo} ${unfolded ? '' : 'fab-actions-leaving'}`} role="menu">
                     {helpers.map((action, index) => [action, ...(action.selected && action.children?.length ? action.children : [])]).map((group, index) => (
                         <div key={group[0].label || index} className="fab-actions-group">
                         {group.map((action, inner) => (

@@ -1,7 +1,7 @@
 import React, { forwardRef, useMemo, useRef } from 'react';
 import { ThemeProvider, useTheme } from '@contexts/ThemeContext';
 import { useGeniePortal } from './Genie';
-import { getBackgroundClass, STATUS_COLORS } from './Page';
+import { BackgroundEffect, getBackgroundClass, STATUS_COLORS } from './Page';
 import { useResizable } from './Container';
 
 /**
@@ -51,6 +51,14 @@ export const Card = forwardRef(({
     backgroundSize = 'md', // 'sm', 'md', 'lg' - scale of the repeating pattern
     backgroundMotion = null, // 'drift', 'pulse', or 'none' to stop an animated background
     backgroundFade = 'none', // 'none', 'radial', 'radial-inverse', 'top', 'bottom', 'left', 'right', 'center'
+    backgroundSpeed = 'normal', // 'slow', 'normal', 'fast': how long one loop of a moving background takes
+    effect = null, // A second layer over the background: 'meteors', 'trail', 'silk', 'ripples', 'sparks', 'flicker', 'warp', 'globe'
+    effectTone = 'auto', // The effect's own tone ('auto' takes the background's)
+    effectIntensity = null, // The effect's own strength (null takes the background's)
+    effectSpeed = 'normal', // 'slow', 'normal', 'fast'
+    effectSize = null, // 'sm', 'md', 'lg': the size of what the effect draws
+    effectFade = null, // 'none', 'radial', 'radial-inverse', 'top', 'bottom', 'left', 'right', 'center': where the effect thins out
+    effectMotion = null, // 'none' draws one still frame
     // Genie integration props
     genie = null, // Genie content to show
     genieTrigger = 'click', // 'click', 'hover', 'contextmenu'
@@ -277,7 +285,7 @@ export const Card = forwardRef(({
     };
 
     const backgroundClass = getBackgroundClass({
-        background, backgroundTone, backgroundIntensity, backgroundSize, backgroundMotion, backgroundFade, backgroundColor
+        background, backgroundTone, backgroundIntensity, backgroundSize, backgroundMotion, backgroundFade, backgroundSpeed, backgroundColor, effect
     });
 
     // Pass all props to DOM
@@ -303,6 +311,7 @@ export const Card = forwardRef(({
 
         >
             {children}
+            <BackgroundEffect effect={effect} tone={effectTone} intensity={effectIntensity} speed={effectSpeed} size={effectSize} fade={effectFade} motion={effectMotion} />
             {resizeHandles}
 
             {/* Genie Integration */}

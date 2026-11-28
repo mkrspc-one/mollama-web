@@ -382,9 +382,19 @@ const Empty = ({ icon, title, text, children }) => (
     </Card>
 );
 
-const abilities = (model) => model.capabilities.map((ability) => ABILITY_LABELS[ability]).filter(Boolean);
-const cannotChat = (model) => (model.canChat ?? !model.capabilities.includes('embedding')) === false;
-const NoChatBadge = () => <Badge size="xs" color="warning" title="An embedding model. It turns text into numbers for searching and cannot hold a conversation, so the chat page does not offer it.">For search, cannot chat</Badge>;
+const abilities = (model) => (model.capabilities || []).map((ability) => ABILITY_LABELS[ability]).filter(Boolean);
+const cannotChat = (model) => (model.canChat ?? !(model.capabilities || []).includes('embedding')) === false;
+const NoChatBadge = ({ size = 'xs' }) => <Badge size={size} color="warning" title="An embedding model. It turns text into numbers for searching and cannot hold a conversation, so the chat page does not offer it.">For search, cannot chat</Badge>;
+
+// What an installed model is and can do, as badges. Other pages that show a model use these too.
+export const ModelBadges = ({ model, size = 'xs', elsewhere = null }) => (
+    <>
+        {model.personal && <Badge size={size} color="primary">Yours, on {model.basedOn}</Badge>}
+        {cannotChat(model) && <NoChatBadge size={size} />}
+        {abilities(model).map((ability) => <Badge key={ability} size={size} title={ABILITY_NOTES[ability]}>{ability}</Badge>)}
+        {elsewhere?.length > 0 && <Badge size={size} color="tertiary">Also on {elsewhere.join(', ')}</Badge>}
+    </>
+);
 
 const DownloadsPanel = ({ jobs, canManage, onResume, onPause, onCancel }) => {
     const order = { downloading: 0, queued: 1, paused: 2, failed: 3 };
@@ -1286,10 +1296,7 @@ const InstalledTab = ({ installed, canManage, onDelete, elsewhere = {} }) => {
                     </Container>
                     {model.description && <Typography as="p" size="xs">{model.description}</Typography>}
                     <Container layout="flex" gap="xs" padding="none" align="center" width="100%">
-                        {model.personal && <Badge size="xs" color="primary">Yours, on {model.basedOn}</Badge>}
-                        {cannotChat(model) && <NoChatBadge />}
-                        {abilities(model).map((ability) => <Badge key={ability} size="xs" title={ABILITY_NOTES[ability]}>{ability}</Badge>)}
-                        {elsewhere[model.name]?.length > 0 && <Badge size="xs" color="tertiary">Also on {elsewhere[model.name].join(', ')}</Badge>}
+                        <ModelBadges model={model} elsewhere={elsewhere[model.name]} />
                     </Container>
                     <Container padding="none" flexFill />
                     <Container layout="flex-column" gap="xs" padding="none" width="100%" minWidth="0">
@@ -1561,7 +1568,7 @@ const ModelsPage = () => {
         tip: guide.tip(`models.${option.id}`)
     }));
     const holds = (
-        <Container layout="flex-column" gap="lg" padding="none" width="100%">
+        <Container layout="flex-column" gap="lg" padding="none">
             <Stat label="Installed" value={installed ? `${installed.models.length} models` : '…'} />
             <Stat label="Used by models" value={installed?.disk ? gb(installed.disk.usedByModelsMb) : '…'} />
             <Stat label="Free disk" value={installed?.disk ? gb(installed.disk.freeMb) : '…'} />

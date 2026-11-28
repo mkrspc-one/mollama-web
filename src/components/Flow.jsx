@@ -40,7 +40,7 @@ import {
   Panel,
   Handle,
   Position,
-  NodeResizer,
+  NodeResizeControl,
   NodeToolbar,
   EdgeToolbar,
   EdgeLabelRenderer,
@@ -76,7 +76,7 @@ import { Typography } from './Typography';
 import { Select } from './Select';
 import { Switch } from './Switch';
 import { Icon } from './Icon';
-import { Card } from './Card';
+import FloatingActionButton from './FloatingActionButton';
 
 const DEFAULT_NODE_SHAPE = 'rectangle';
 const DEFAULT_NODE_COLOR_TOKEN = 'primary';
@@ -228,11 +228,25 @@ const FLOW_TAG = /<\s*(Node|Group|Edge)\b((?:"[^"]*"|'[^']*'|[^>"'])*?)(\/\s*>|>
 const FLOW_ATTRIBUTE = /([A-Za-z_][\w-]*)\s*=\s*(?:"([^"]*)"|'([^']*)'|\{([^}]*)\}|([^\s"'>/]+))/g;
 const FLOW_NODE_KEYS = ['id', 'label', 'color', 'shape', 'x', 'y', 'width', 'height', 'group', 'size', 'weight', 'align', 'locked', 'collapsible', 'collapsed'];
 const FLOW_SHAPES = NODE_SHAPE_OPTIONS.map((option) => option.value);
-const FLOW_SIZES = ['xs', 'sm', 'md', 'lg', 'xl', '2xl'];
+const FLOW_SIZES = ['2xs', 'xs', 'sm', 'md', 'lg', 'xl', '2xl'];
 const FLOW_WEIGHTS = ['light', 'normal', 'medium', 'semibold', 'bold', 'extrabold'];
 const FLOW_ALIGNS = ['left', 'center', 'right'];
 const FLOW_EDGE_TYPES = ['smoothstep', 'straight', 'default', 'step', 'simplebezier'];
 const FLOW_SIDES = ['top', 'right', 'bottom', 'left'];
+const FLOW_CORNERS = ['top-left', 'top-right', 'bottom-left', 'bottom-right'];
+
+// A selected step's resize frame: Flow's own controls, its sides as lines and each corner a small SVG square, because a
+// tiny bordered box is rounded to whole pixels differently on each side while it is dragged and zoomed, and loses its shape.
+const ResizeFrame = ({ visible, minWidth, minHeight }) => (visible ? (
+  <>
+    {FLOW_SIDES.map((side) => <NodeResizeControl key={side} variant="line" position={side} minWidth={minWidth} minHeight={minHeight} />)}
+    {FLOW_CORNERS.map((corner) => (
+      <NodeResizeControl key={corner} position={corner} minWidth={minWidth} minHeight={minHeight} className="flow-resize-corner">
+        <svg className="flow-resize-square" viewBox="0 0 10 10" aria-hidden="true"><rect x="1.5" y="1.5" width="7" height="7" /></svg>
+      </NodeResizeControl>
+    ))}
+  </>
+) : null);
 const FLOW_DETAIL_KEY = /^[a-z_][\w-]*$/;
 const FLOW_DROPPED_KEY = /^(style|class|classname|on(click|dblclick|load|error|focus|blur|change|submit|input|mouse\w+|key\w+|pointer\w+|touch\w+))$/;
 
@@ -774,6 +788,8 @@ export const writeFlow = (nodes = [], edges = [], { positions = true } = {}) => 
 const FlowLock = createContext(false);
 // What the small bars beside a selected step, group or connector can do: { run(action, id), single }.
 const FlowActions = createContext(null);
+// The fields a step carries besides its text ({ fields(details, id), open(id) }), shown read-only on the step.
+const FlowFields = createContext(null);
 
 const QUICK_ACTIONS = {
   edit: ['FiEdit2', 'Write (double-click)'],
@@ -836,7 +852,7 @@ const QuickBar = ({ id, items }) => {
 // One compact form for a step, a group or a connector. Fields sit in two columns; a "wide" field spans both.
 // Each field is { key, label, type: 'text' | 'number' | 'switch' | 'select', options?, wide? }.
 const FLOW_OPTIONS = {
-  size: [['xs', 'Extra small'], ['sm', 'Small'], ['md', 'Medium'], ['lg', 'Large'], ['xl', 'Extra large'], ['2xl', 'Largest']],
+  size: [['2xs', 'Smallest'], ['xs', 'Extra small'], ['sm', 'Small'], ['md', 'Medium'], ['lg', 'Large'], ['xl', 'Extra large'], ['2xl', 'Largest']],
   weight: [['light', 'Light'], ['normal', 'Normal'], ['medium', 'Medium'], ['semibold', 'Semibold'], ['bold', 'Bold'], ['extrabold', 'Extra bold']],
   align: [['left', 'Left'], ['center', 'Centre'], ['right', 'Right']],
   kind: [['editable', 'Step'], ['group', 'Group']],
@@ -849,20 +865,45 @@ const FLOW_OPTIONS = {
 };
 const flowChoices = (name) => FLOW_OPTIONS[name].map(([value, label]) => ({ value, label }));
 
+// A step's own fields are kept as text in its details: a multiselect as a comma list, a switch as "true".
+const fieldList = (value) => String(value ?? '').split(',').map((item) => item.trim()).filter(Boolean);
+const fieldText = (field, value, values = {}) => {
+  if (field.type === 'custom') return field.text ? [].concat(field.text(values) || []).filter(Boolean).join(' · ') : '';
+  if (field.type === 'switch') return value === 'true' || value === true ? 'Yes' : '';
+  const named = (item) => { const option = field.options?.find((entry) => entry.value === item); return option?.short || option?.label || item; };
+  if (field.type === 'multiselect') return fieldList(value).map(named).join(', ');
+  return value ? named(String(value)) : '';
+};
+
 // Every change in the form is applied as it is made; the form closes when the user clicks away from it.
-const FlowForm = ({ title, fields, values, onChange, onDone }) => (
+const FlowForm = ({ title, fields, values, onChange, onDone, readOnly = false }) => (
   <Container className="flow-form" layout="flex-column" gap="xs" padding="none" width="100%">
-    <Typography size="xs" weight="semibold">{title}</Typography>
+    {title && <Typography size="xs" weight="semibold">{title}</Typography>}
     <Container layout="grid" columns={2} gap="xs" padding="none" width="100%">
       {fields.map((field) => (
-        <Container key={field.key} className={field.type === 'switch' ? 'flow-form-switch' : ''} padding="none" width="100%" minWidth="0" span={field.wide ? 'full' : null}>
-          {field.type === 'select' && (
+        <Container key={field.key} className={field.type === 'switch' && !readOnly && !field.readOnly ? 'flow-form-switch' : ''} padding="none" width="100%" minWidth="0" span={field.wide ? 'full' : null}>
+          {(readOnly || field.readOnly) && (
+            <Container layout="flex-column" gap="none" padding="none" width="100%">
+              <Typography size="xxs" color="muted">{field.label}</Typography>
+              <Typography size="xxs" weight="medium">{fieldText(field, values[field.key], values) || '-'}</Typography>
+            </Container>
+          )}
+          {!readOnly && !field.readOnly && field.type === 'custom' && (
+            <Container layout="flex-column" gap="none" padding="none" width="100%">
+              <Typography size="xxs" color="muted">{field.label}</Typography>
+              {field.render({ values, set: (changes) => Object.entries(changes).forEach(([key, value]) => onChange(key, value)) })}
+            </Container>
+          )}
+          {!readOnly && !field.readOnly && field.type === 'multiselect' && (
+            <Select label={field.label} multiSelect value={fieldList(values[field.key])} onChange={(value) => onChange(field.key, value.join(','))} size="xs" width="100%" options={field.options} placeholder={field.placeholder} />
+          )}
+          {!readOnly && !field.readOnly && field.type === 'select' && (
             <Select label={field.label} value={values[field.key] || field.empty || ''} onChange={(value) => onChange(field.key, value === field.empty ? '' : value)} size="xs" width="100%" options={field.options} />
           )}
-          {field.type === 'switch' && (
-            <Switch label={field.label} size="xs" checked={Boolean(values[field.key])} onChange={(event) => onChange(field.key, event.target.checked)} />
+          {!readOnly && !field.readOnly && field.type === 'switch' && (
+            <Switch label={field.label} size="xs" checked={Boolean(values[field.key]) && values[field.key] !== 'false'} onChange={(event) => onChange(field.key, event.target.checked)} />
           )}
-          {(field.type === 'text' || field.type === 'number') && (
+          {!readOnly && !field.readOnly && (field.type === 'text' || field.type === 'number') && (
             <Input
               label={field.label}
               type={field.type}
@@ -926,6 +967,7 @@ const EditableNode = ({ data, id, selected, width }) => {
   const reactFlow = useReactFlow();
   const locked = useContext(FlowLock);
   const actions = useContext(FlowActions);
+  const stepFields = useContext(FlowFields);
   const nodeInstance = reactFlow.getNode ? reactFlow.getNode(id) : null;
   const colorToken = useMemo(() => inferNodeColorToken({ data, style: nodeInstance?.style }), [data, nodeInstance?.style]);
   const shape = data.shape || DEFAULT_NODE_SHAPE;
@@ -939,21 +981,40 @@ const EditableNode = ({ data, id, selected, width }) => {
   const chosen = nodeInstance?.width ? { width: nodeInstance.width, height: nodeInstance.height } : null;
   const wide = /(^|\n)\s*(\|.*\||```)/.test(String(data.label ?? ''));
 
-  // A double-click on a step opens the writing editor for its text.
-  const handleDoubleClick = () => { if (!locked) actions?.run('edit', id); };
+  // A double-click on a step opens the writing editor for its text and fields; on a read-only flow it opens them to read.
+  const handleDoubleClick = () => {
+    if (!locked && actions) actions.run('edit', id);
+    else if (stepFields) stepFields.open(id);
+  };
+  // A step that is already selected opens with one click; a drag, a resize or a connection point does not count.
+  const pressed = useRef(null);
+  const handlePress = (event) => {
+    pressed.current = selected && !event.target.closest?.('.react-flow__resize-control, .react-flow__handle') ? { x: event.clientX, y: event.clientY } : null;
+  };
+  const handleClick = (event) => {
+    const at = pressed.current;
+    pressed.current = null;
+    if (!at || event.detail > 1 || Math.abs(event.clientX - at.x) + Math.abs(event.clientY - at.y) > 4) return;
+    setTimeout(handleDoubleClick, 0);
+  };
+  const shownFields = stepFields ? stepFields.fields(data.details || {}, id).filter((field) => field.inNode !== false).map((field) => [field, fieldText(field, data.details?.[field.key], data.details || {})]).filter(([, text]) => text) : [];
 
   return (
-    <div className={`flow-node ${chosen ? 'flow-node-sized' : ''}`} onDoubleClick={handleDoubleClick}>
-      {!locked && <NodeResizer isVisible={Boolean(selected) && !data.locked} minWidth={80} minHeight={40} />}
+    <div className={`flow-node ${chosen ? 'flow-node-sized' : ''}`} onDoubleClick={handleDoubleClick} onPointerDown={handlePress} onClick={handleClick}>
+      {!locked && <ResizeFrame visible={Boolean(selected) && !data.locked} minWidth={80} minHeight={40} />}
       {!locked && actions && (
         <NodeToolbar isVisible={Boolean(selected) && actions.single} position={Position.Bottom}>
           <QuickBar id={id} items={['edit', 'settings']} />
         </NodeToolbar>
       )}
-      {FLOW_SIDES.map((side) => <Handle key={side} type="source" position={side} id={side} />)}
+      {FLOW_SIDES.map((side) => (
+        <Handle key={side} type="source" position={side} id={side}>
+          <svg className="flow-handle-dot" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="3.5" /></svg>
+        </Handle>
+      ))}
 
       <div
-        className={`flow-node-surface ${getNodeColorClass(colorToken)}`}
+        className={`flow-node-surface ${getNodeColorClass(colorToken)}${stepFields ? ' flow-node-with-fields' : ''}`}
         data-shape={shape}
         data-color={colorToken}
         data-font-size={fontSize}
@@ -963,6 +1024,20 @@ const EditableNode = ({ data, id, selected, width }) => {
       >
         <div className="flow-node-geometry" aria-hidden="true" />
         <div className="flow-node-label"><FlowMarkdown text={data.label} /></div>
+        {shownFields.length > 0 && (
+          <div className="flow-node-fields">
+            {shownFields.map(([field]) => {
+              const lines = field.type === 'custom' && field.text ? [].concat(field.text(data.details || {}) || []).filter(Boolean) : [fieldText(field, data.details?.[field.key], data.details || {})];
+              const below = field.below ? field.below(data.details || {}) : null;
+              return (
+                <div key={field.key} className="flow-node-field">
+                  {lines.map((line) => <div key={line}>{line}</div>)}
+                  {below && <div className="flow-node-badges">{below}</div>}
+                </div>
+              );
+            })}
+          </div>
+        )}
       </div>
     </div>
   );
@@ -975,7 +1050,7 @@ const GroupNode = ({ data, id, selected }) => {
   const reactFlow = useReactFlow();
   return (
     <>
-      {!locked && <NodeResizer isVisible={Boolean(selected) && !data.collapsed && !data.locked} minWidth={160} minHeight={100} />}
+      {!locked && <ResizeFrame visible={Boolean(selected) && !data.collapsed && !data.locked} minWidth={160} minHeight={100} />}
       <Handle type="target" position={Position.Left} id="border" className="flow-group-anchor" isConnectable={false} />
       {!locked && data.collapsible && (
         <div className="flow-group-toggle nodrag nopan">
@@ -1128,6 +1203,20 @@ const FlowCanvas = forwardRef(({
   toolbar = true,
   children,
   onSelect,
+  // The fields every step carries besides its text, edited in the double-click editor and shown read-only on the step:
+  // an array of FlowForm fields (types text, select, multiselect, switch; readOnly; inNode: false keeps one off the step;
+  // clears: keys emptied when this one changes; sets: (value, details) => other keys to change with it;
+  // type custom: render({ values, set }) draws the field and text(details) says it on the step, a line or a list of lines;
+  // below(details) => content shown under the field on the step, such as badges; a step shows values, not labels),
+  // or a function (details, id) => fields. Their values are kept in the step's details.
+  stepFields = null,
+  // Anything more to show for a step in its double-click editor: (node) => content.
+  stepPanel = null,
+  // How steps look right now, drawn over them and never written into the flow text or its history:
+  // { [id]: { color, details, moving } }, where moving animates the connectors arriving at that step.
+  stepLooks = null,
+  // Shown in the middle of the canvas while it has no steps or groups: text, or content of the page's own.
+  empty = null,
   viewKey = null,
   canConnect,
   canDelete,
@@ -1202,7 +1291,7 @@ const FlowCanvas = forwardRef(({
   const hoverRef = useRef(false);
   
   const [nodes, setNodes, onNodesChange] = useNodesState(sanitizedInitialNodes);
-  // The writing editor for a step's text or a connector's label: { id, isNode, x, y, text }.
+  // The writing editor for a step's text and fields or a connector's label: { id, isNode, x, y, text, details, readOnly }.
   const [writer, setWriter] = useState(null);
   const writerAnchorRef = useRef(null);
   const writerBoxRef = useRef(null);
@@ -1212,7 +1301,11 @@ const FlowCanvas = forwardRef(({
     const open = writerRef.current;
     if (!open) return;
     const text = String(open.text ?? '').replace(/\s+$/, '').slice(0, FLOW_LIMITS.text);
-    if (open.isNode) reactFlowInstanceRef.current?.updateNodeData(open.id, { label: text });
+    if (open.readOnly) {
+      setWriter(null);
+      return;
+    }
+    if (open.isNode) reactFlowInstanceRef.current?.updateNodeData(open.id, { label: text, ...(open.details ? { details: Object.fromEntries(Object.entries(open.details).filter(([, value]) => value !== '' && value !== null && value !== undefined && value !== false)) } : {}) });
     else setEdges((all) => all.map((edge) => (edge.id === open.id ? { ...edge, label: text } : edge)));
     setWriter(null);
   }, [setNodes]);
@@ -1231,6 +1324,7 @@ const FlowCanvas = forwardRef(({
   const [edges, setEdges, onEdgesChange] = useEdgesState(sanitizedInitialEdges);
   const [nodeEditor, setNodeEditor] = useState(null);
   const [edgeEditor, setEdgeEditor] = useState(null);
+  // What the open menu holds, read when it closes: Cancel empties it first, so nothing is applied.
   const edgeAnchorRef = useRef(null);
 
   const containerStyle = useMemo(() => {
@@ -1311,6 +1405,12 @@ const FlowCanvas = forwardRef(({
   }, [drawText]);
 
   const attachRef = useRef(null);
+  // A step added from the toolbar or the canvas menu starts from defaultNodeData's text size and colour.
+  const newStep = useMemo(() => ({
+    label: 'New step',
+    ...(defaultNodeData?.fontSize ? { fontSize: defaultNodeData.fontSize } : {}),
+    ...(defaultNodeData?.color ? { color: resolveColorToken(defaultNodeData.color) } : {})
+  }), [defaultNodeData?.fontSize, defaultNodeData?.color]);
   const addBox = useCallback((kind, at = null) => {
     const rect = containerRef.current?.getBoundingClientRect();
     const instance = reactFlowInstanceRef.current;
@@ -1329,14 +1429,14 @@ const FlowCanvas = forwardRef(({
         const inside = current.filter((node) => node.parentId === home.id).length;
         const id = `${prefix}-${number}`;
         setTimeout(() => attachRef.current?.(id, home.id), 80);
-        return [...current, sanitizeNode({ id, type: 'editable', parentId: home.id, extent: 'parent', expandParent: true, position: { x: 24 + (inside % 3) * 150, y: 60 + Math.floor(inside / 3) * 70 }, data: { label: 'New step' } })];
+        return [...current, sanitizeNode({ id, type: 'editable', parentId: home.id, extent: 'parent', expandParent: true, position: { x: 24 + (inside % 3) * 150, y: 60 + Math.floor(inside / 3) * 70 }, data: { ...newStep } })];
       }
       const box = kind === 'group'
         ? { id: `${prefix}-${number}`, type: 'group', position: { x: Math.round(centre.x - 150 + nudge), y: Math.round(centre.y - 100 + nudge) }, data: { label: 'Group', color: 'neutral' }, style: { width: 300, height: 200 } }
-        : { id: `${prefix}-${number}`, type: 'editable', position: { x: Math.round(centre.x - 60 + nudge), y: Math.round(centre.y - 20 + nudge) }, data: { label: 'New step' } };
+        : { id: `${prefix}-${number}`, type: 'editable', position: { x: Math.round(centre.x - 60 + nudge), y: Math.round(centre.y - 20 + nudge) }, data: { ...newStep } };
       return kind === 'group' ? [sanitizeNode(box), ...current] : [...current, sanitizeNode(box)];
     });
-  }, [setNodes]);
+  }, [setNodes, newStep]);
 
 
   // A step joins a group when a connector from it is attached to the group's border, and leaves when that connector is deleted.
@@ -1598,15 +1698,17 @@ const FlowCanvas = forwardRef(({
       // every time and never left over from the last drawing.
       const kept = (node.className || '').split(' ').filter((name) => name && !FLOW_MARKS.includes(name));
       const classes = [...kept, node.id === dropTarget && 'flow-drop-target', fixed && 'flow-locked', isShut && 'flow-collapsed'].filter(Boolean).join(' ');
+      const look = stepLooks?.[node.id];
       return {
         ...node,
+        ...(look ? { data: { ...node.data, ...(look.color ? { color: look.color } : {}), details: { ...(node.data?.details || {}), ...(look.details || {}) } } } : {}),
         ariaLabel: `${node.type === 'group' ? 'Group' : 'Step'}: ${node.data?.label || node.id}`,
         hidden: shut.has(node.parentId),
         className: classes || undefined,
         draggable: fixed ? false : undefined
       };
     });
-  }, [nodes, dropTarget]);
+  }, [nodes, dropTarget, stepLooks]);
 
   const shownEdges = useMemo(() => {
     const names = new Map(shownNodes.map((node) => [node.id, node.data?.label || node.id]));
@@ -1614,6 +1716,7 @@ const FlowCanvas = forwardRef(({
     const tint = new Map(shownNodes.filter((node) => node.type === 'group').map((node) => [node.id, resolveColorToken(node.data?.color, 'neutral')]));
     const drawn = edges.map((edge) => ({
       ...edge,
+      ...(stepLooks?.[edge.target]?.moving ? { animated: true } : {}),
       ariaLabel: `Connector from ${names.get(edge.source)} to ${names.get(edge.target)}`,
       hidden: gone.has(edge.source) || gone.has(edge.target)
     }));
@@ -1657,7 +1760,7 @@ const FlowCanvas = forwardRef(({
       }));
     }
     return [...lines, ...drawn];
-  }, [edges, shownNodes, memberPicked]);
+  }, [edges, shownNodes, memberPicked, stepLooks]);
 
   // A connector cannot join a box to itself, repeat one that is already there, or break a rule the page gives.
   const validConnection = useCallback((link) => (
@@ -1793,7 +1896,7 @@ const FlowCanvas = forwardRef(({
   useEffect(() => {
     if (!fitSoon || !initialized) return;
     setFitSoon(false);
-    requestAnimationFrame(() => requestAnimationFrame(() => reactFlowInstanceRef.current?.fitView({ padding: 0.2, duration: 200 })));
+    requestAnimationFrame(() => requestAnimationFrame(() => reactFlowInstanceRef.current?.fitView({ ...fitViewOptions, duration: 200 })));
   }, [fitSoon, initialized]);
 
   const arrangeRef = useRef(arrange);
@@ -1828,7 +1931,7 @@ const FlowCanvas = forwardRef(({
     if (id === 'group') addBox('group');
     if (id === 'zoomIn') instance?.zoomIn({ duration: 150 });
     if (id === 'zoomOut') instance?.zoomOut({ duration: 150 });
-    if (id === 'fit') instance?.fitView({ padding: 0.2, duration: 200 });
+    if (id === 'fit') instance?.fitView({ ...fitViewOptions, duration: 200 });
     if (id === 'actual') instance?.zoomTo(1, { duration: 150 });
     if (id === 'focus') {
       const ids = chosenNodes.length ? chosenNodes.map((node) => node.id) : [...new Set(chosenEdges.flatMap((edge) => [edge.source, edge.target]))];
@@ -1875,13 +1978,23 @@ const FlowCanvas = forwardRef(({
     const drawn = containerRef.current?.querySelector(`[data-id="${CSS.escape(target.id)}"]`)?.getBoundingClientRect();
     return { clientX: drawn ? drawn.left + drawn.width / 2 : (box?.left ?? 0) + (box?.width ?? 0) / 2, clientY: drawn ? drawn.bottom : (box?.top ?? 0) + (box?.height ?? 0) / 2, preventDefault: () => {} };
   };
-  const openWriter = (target, isNode) => {
+  const openWriter = (target, isNode, readOnly = false) => {
     const at = anchorBelow(target);
     const box = containerRef.current?.getBoundingClientRect();
     setNodeEditor(null);
     setEdgeEditor(null);
-    setWriter({ id: target.id, isNode, x: box ? at.clientX - box.left : at.clientX, y: box ? at.clientY - box.top : at.clientY, text: String((isNode ? target.data?.label : target.label) ?? '') });
+    setWriter({ id: target.id, isNode, readOnly, x: box ? at.clientX - box.left : at.clientX, y: box ? at.clientY - box.top : at.clientY, text: String((isNode ? target.data?.label : target.label) ?? ''), ...(isNode && stepFields ? { details: { ...(target.data?.details || {}) } } : {}) });
   };
+  const openWriterRef = useRef(openWriter);
+  openWriterRef.current = openWriter;
+  const fieldsFor = useCallback((details, id) => (typeof stepFields === 'function' ? stepFields(details, id) : stepFields) || [], [stepFields]);
+  const fieldsValue = useMemo(() => (stepFields ? {
+    fields: fieldsFor,
+    open: (id) => {
+      const node = reactFlowInstanceRef.current?.getNode(id);
+      if (node) openWriterRef.current(node, true, true);
+    }
+  } : null), [stepFields, fieldsFor]);
 
   const quick = (action, id) => {
     const instance = reactFlowInstanceRef.current;
@@ -1913,7 +2026,7 @@ const FlowCanvas = forwardRef(({
     run: (id) => runActionRef.current(id),
     arrange: (kind) => arrangeRef.current(kind),
     text: () => writtenTextRef.current,
-    fit: () => reactFlowInstanceRef.current?.fitView({ padding: 0.2, duration: 200 }),
+    fit: () => reactFlowInstanceRef.current?.fitView({ ...fitViewOptions, duration: 200 }),
     select: (ids = []) => {
       const wanted = new Set(ids);
       setNodes((current) => current.map((node) => ({ ...node, selected: wanted.has(node.id) })));
@@ -2066,18 +2179,17 @@ const FlowCanvas = forwardRef(({
     onInit?.(instance);
   }, [onInit, savedView]);
 
-  // Screen size detection - Flow only works on larger screens (tablets and above)
-  const [isLargeScreen, setIsLargeScreen] = useState(true);
-  
+  // On a small flow (a phone, or a diagram in a card) the toolbar folds into a quiet button at the top left of the flow,
+  // which opens it as a column: narrower than 768px, or too short for the toolbar's column.
+  const [narrow, setNarrow] = useState(() => typeof window !== 'undefined' && window.innerWidth < 768);
   useEffect(() => {
-    const checkScreenSize = () => {
-      setIsLargeScreen(window.innerWidth >= 768);
-    };
-    
-    checkScreenSize();
-    window.addEventListener('resize', checkScreenSize);
-    
-    return () => window.removeEventListener('resize', checkScreenSize);
+    const box = containerRef.current;
+    if (!box || typeof ResizeObserver === 'undefined') return undefined;
+    const measure = () => setNarrow(box.clientWidth < 768 || box.clientHeight < 480);
+    measure();
+    const watcher = new ResizeObserver(measure);
+    watcher.observe(box);
+    return () => watcher.disconnect();
   }, []);
   
   return (
@@ -2089,44 +2201,6 @@ const FlowCanvas = forwardRef(({
       style={containerStyle}
       data-theme={theme || currentTheme}
     >
-      {!isLargeScreen ? (
-        <Container 
-          layout="flex" 
-          align="center" 
-          justify="center" 
-          padding="xl"
-          width="100%"
-          height="100%"
-          minHeight={containerStyle.minHeight}
-        >
-          <Card 
-            padding="xl" 
-            layout="flex-column" 
-            align="center" 
-            justify="center" 
-            gap="lg"
-            maxWidth="500px"
-            backgroundColor="surface"
-          >
-            <Icon name="FiMonitor" size="xl" color="warning" />
-            <Typography variant="h3" size="lg" weight="bold" align="center" color="warning">
-              Tablet or Desktop View Required
-            </Typography>
-            <Typography size="md" align="center" color="muted">
-              Flow diagrams are optimized for larger screens and require a tablet or desktop device to view and interact with.
-            </Typography>
-            <Typography size="sm" align="center" color="muted">
-              Please switch to a device with a screen width of at least 768px to view this content.
-            </Typography>
-            <Container layout="flex" gap="sm" align="center" marginTop="md">
-              <Icon name="FiInfo" size="sm" color="primary" />
-              <Typography size="xs" color="muted">
-                Current screen width: {window.innerWidth}px
-              </Typography>
-            </Container>
-          </Card>
-        </Container>
-      ) : (
         <>
       <div
         ref={anchorRef}
@@ -2218,7 +2292,6 @@ const FlowCanvas = forwardRef(({
               { key: 'locked', label: 'Locked', type: 'switch' },
               { key: 'collapsible', label: 'Collapsible', type: 'switch' }
             ] : [
-              { key: 'label', label: 'Label', type: 'text', wide: true, lines: 2 },
               { key: 'color', label: 'Colour', type: 'select', options: COLOR_OPTIONS },
               { key: 'shape', label: 'Shape', type: 'select', options: NODE_SHAPE_OPTIONS },
               { key: 'fontSize', label: 'Text size', type: 'select', options: flowChoices('size') },
@@ -2271,9 +2344,12 @@ const FlowCanvas = forwardRef(({
         ref={writerAnchorRef}
         style={{ position: 'absolute', left: `${writer?.x ?? 0}px`, top: `${writer?.y ?? 0}px`, width: 0, height: 0, pointerEvents: 'none' }}
       />
-      <Genie visible={Boolean(writer)} triggerRef={writerAnchorRef} onClose={saveWriter} closeOnClickOutside={false} variant="menu" animation="scale" layout="flex-column" padding="xs" width="fit-content" minWidth="380px" maxWidth="94vw">
+      <Genie visible={Boolean(writer)} triggerRef={writerAnchorRef} onClose={saveWriter} closeOnClickOutside={false} variant="menu" animation="scale" layout="flex-column" padding="xs" width="fit-content" minWidth={writer?.details ? '540px' : '380px'} maxWidth="94vw">
         {writer && (
-          <Container ref={writerBoxRef} layout="flex-column" gap="xs" padding="none" width="100%">
+          <Container ref={writerBoxRef} layout="flex-column" gap="sm" padding="none" width="100%" maxWidth="720px">
+            {writer.readOnly ? (
+              <div className="flow-writer-read"><FlowMarkdown text={writer.text} /></div>
+            ) : (
             <Editor
               key={writer.id}
               className="flow-writer"
@@ -2292,6 +2368,31 @@ const FlowCanvas = forwardRef(({
                 if (event.key === 'Escape') setWriter(null);
               }}
             />
+            )}
+            {writer.isNode && writer.details && fieldsFor(writer.details, writer.id).length > 0 && (
+              <FlowForm
+                fields={fieldsFor(writer.details, writer.id)}
+                values={writer.details}
+                readOnly={writer.readOnly}
+                onChange={(key, value) => setWriter((now) => {
+                  if (!now) return now;
+                  const field = fieldsFor(now.details, now.id).find((entry) => entry.key === key);
+                  const cleared = Object.fromEntries((field?.clears || []).map((other) => [other, '']));
+                  const set = field?.sets ? field.sets(value, now.details) || {} : {};
+                  return { ...now, details: { ...now.details, ...cleared, ...set, [key]: value === true ? 'true' : value } };
+                })}
+                onDone={saveWriter}
+              />
+            )}
+            {writer.isNode && stepPanel && (() => {
+              const node = reactFlowInstanceRef.current?.getNode(writer.id);
+              return node ? stepPanel(node) : null;
+            })()}
+            {writer.readOnly ? (
+              <ButtonGroup size="xs" spaced selectable={false} justify="end" wrap={false}>
+                <Button size="xs" color="secondary" onClick={() => setWriter(null)}>Close</Button>
+              </ButtonGroup>
+            ) : (
             <Container layout="flex" align="center" justify="between" gap="xs" padding="none" width="100%" wrap={false}>
               <Typography size="xxs" color="muted">Ctrl+Enter saves · Esc cancels</Typography>
               <ButtonGroup size="xs" spaced selectable={false} justify="end" wrap={false}>
@@ -2299,6 +2400,7 @@ const FlowCanvas = forwardRef(({
                 <Button size="xs" color="primary" onClick={saveWriter}>Save</Button>
               </ButtonGroup>
             </Container>
+            )}
           </Container>
         )}
       </Genie>
@@ -2335,6 +2437,7 @@ const FlowCanvas = forwardRef(({
       </Genie>
 
       <FlowLock.Provider value={readOnly}>
+      <FlowFields.Provider value={fieldsValue}>
       <FlowActions.Provider value={canEdit ? actionsValue : null}>
       <ReactFlow
         nodes={shownNodes}
@@ -2373,6 +2476,7 @@ const FlowCanvas = forwardRef(({
         elementsSelectable={selectable}
         deleteKeyCode={deletable && !readOnly ? ['Backspace', 'Delete'] : null}
         zoomOnScroll={zoomable}
+        zoomOnDoubleClick={!(readOnly && stepFields)}
         panOnScroll={pannable}
         fitView={fitView && !savedView}
         fitViewOptions={fitViewOptions}
@@ -2382,7 +2486,7 @@ const FlowCanvas = forwardRef(({
       >
         {background && <Background variant={pattern} gap={backgroundGap} size={pattern === 'cross' ? 5 : backgroundSize} {...backgroundProps} />}
         {controls && toolbar === false && <Controls showInteractive={!readOnly} {...controlsProps} />}
-        {toolbar !== false && (
+        {toolbar !== false && !narrow && (
           <Panel position="top-left" className="flow-toolbar">
             <ButtonGroup vertical selectable={false} size="xs">
               {FLOW_ACTIONS.filter((action) => !action.hidden && (action.kind === 'view' || canEdit)).map((action) => (
@@ -2415,17 +2519,57 @@ const FlowCanvas = forwardRef(({
             {...minimapProps}
           />
         )}
+        {empty && nodes.length === 0 && (
+          <Panel position="top-left" className="flow-empty">
+            {typeof empty === 'string' ? <Typography size="xs" color="muted" align="center">{empty}</Typography> : empty}
+          </Panel>
+        )}
         {children}
       </ReactFlow>
       </FlowActions.Provider>
+      </FlowFields.Provider>
       </FlowLock.Provider>
-      </>
+      {toolbar !== false && narrow && (
+        <FloatingActionButton
+          icon="FiMenu"
+          size="sm"
+          variant="ghost"
+          position="top-left"
+          parentType="container"
+          className="flow-tools-fab"
+          aria-label="Flow tools"
+          title="Flow tools"
+          genie={{
+            position: 'bottom',
+            content: (
+              <ButtonGroup vertical selectable={false} size="xs">
+                {FLOW_ACTIONS.filter((action) => !action.hidden && (action.kind === 'view' || canEdit)).map((action) => (
+                  <Button
+                    key={action.id}
+                    size="xs"
+                    variant="ghost"
+                    align="start"
+                    selected={(action.id === 'lock' && locked) || (action.id === 'map' && mapShown) || (action.id === 'snap' && snap)}
+                    disabled={Boolean(action.needs) && !actionReady[action.needs]}
+                    title={`${action.label} (${action.keys})`}
+                    onClick={() => runAction(action.id)}
+                  >
+                    <Icon name={action.icon} size="xs" />{action.label}
+                  </Button>
+                ))}
+              </ButtonGroup>
+            )
+          }}
+        />
       )}
+      </>
     </div>
   );
 });
 
 FlowCanvas.displayName = 'FlowCanvas';
+
+export { Panel as FlowPanel };
 
 export const Flow = forwardRef((props, ref) => (
   <ReactFlowProvider>

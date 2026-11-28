@@ -31,6 +31,7 @@
 @import './Audio.css';
 @import './Model3D.css';
 @import './Divider.css';
+@import './Effects.css';
 
 /* One keyboard focus ring for every control that does not draw its own */
 .switch-input:focus-visible + .switch-track,

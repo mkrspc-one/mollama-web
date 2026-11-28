@@ -1,5 +1,5 @@
 import React from 'react';
-import { useTheme } from '@contexts/ThemeContext';
+import { useCountUp, useTheme } from '@contexts/ThemeContext';
 import { Typography } from './Typography';
 
 /**
@@ -35,6 +35,7 @@ export const ProgressBar = ({
     // Use theme prop if provided, otherwise use effective theme from context
     const progressTheme = theme || effectiveTheme.currentTheme;
     const percentage = Math.min(Math.max((value / max) * 100, 0), 100);
+    const counted = useCountUp(Math.round(percentage));
 
     // Helper functions for classes
     const getSizeClass = () => {
@@ -115,7 +116,7 @@ export const ProgressBar = ({
                 <div className="progress-label flex justify-between mb-sm">
                     <Typography as="span" size="sm">{label}</Typography>
                     {showPercentage && (
-                        <Typography as="span" size="sm">{Math.round(percentage)}%</Typography>
+                        <Typography as="span" size="sm">{counted}%</Typography>
                     )}
                 </div>
             )}

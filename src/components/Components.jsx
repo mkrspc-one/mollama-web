@@ -13,8 +13,8 @@ export {default as Navigation, RouteAccessControl, PageLoading, LoadingText} fro
 export {default as NotificationDisplay} from './NotificationDisplay';
 export {default as Card} from './Card';
 export {
-    BACKGROUNDS, BACKGROUND_PATTERNS, BACKGROUND_DYNAMIC, BACKGROUND_TONES,
-    BACKGROUND_INTENSITIES, BACKGROUND_SIZES, BACKGROUND_MOTIONS, BACKGROUND_FADES
+    BACKGROUNDS, BACKGROUND_PATTERNS, BACKGROUND_DYNAMIC, BACKGROUND_EFFECTS, BACKGROUND_TONES,
+    BACKGROUND_INTENSITIES, BACKGROUND_SIZES, BACKGROUND_MOTIONS, BACKGROUND_SPEEDS, BACKGROUND_FADES
 } from './Page';
 export {default as Input} from './Input';
 export {default as Typography} from './Typography';

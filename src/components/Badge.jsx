@@ -1,5 +1,5 @@
 import React from 'react';
-import { useTheme } from '@contexts/ThemeContext';
+import { useCountUp, useTheme } from '@contexts/ThemeContext';
 
 /**
  * Badge - Themed badge component for status indicators
@@ -24,6 +24,7 @@ export const Badge = ({
     ...props
 }) => {
     const {currentTheme: globalTheme} = useTheme();
+    const counted = useCountUp(typeof children === 'number' || (typeof children === 'string' && /^\d+$/.test(children)) ? children : null);
     const effectiveTheme = useTheme();
 
     // Use theme prop if provided, otherwise use effective theme from context
@@ -103,7 +104,7 @@ export const Badge = ({
             style={getMarginStyle()}
             {...props}
         >
-            {children}
+            {counted ?? children}
         </span>
     );
 };

@@ -28,6 +28,9 @@ export const Select = ({
     size = 'md', // 'xxs', 'xs', 'sm', 'md', 'lg', 'xl'
     multiSelect = false, // Enable multi-select mode with badges
     menu = true, // false: no dropdown; a multi-select then only shows its badges, which can still be removed
+    onArrow = null, // With menu false: the arrow shows and is a button of its own, for a list the page shows below (open or shut)
+    arrowOpen = false, // With onArrow: whether what the arrow shows is open, which turns the arrow
+    arrowLabel = 'Show or hide the list', // With onArrow: what the arrow does, for screen readers and its hover text
     onBadgeClick = null, // Multi-select: called with a chosen value when its badge is clicked
     options = [],
     value,
@@ -186,6 +189,16 @@ export const Select = ({
     const toggleDropdown = (open) => {
         if (open && !menu) return;
         if (open) positionDropdown();
+        // With the dropdown-exit effect on, a copy of the closing list fades out where it stood.
+        if (!open && isOpen && listRef.current && document.body.classList.contains('fx-select-exit')) {
+            const ghost = listRef.current.cloneNode(true);
+            ghost.classList.add('select-dropdown-leaving');
+            ghost.setAttribute('aria-hidden', 'true');
+            ghost.querySelectorAll('[id]').forEach((node) => node.removeAttribute('id'));
+            document.body.appendChild(ghost);
+            ghost.scrollTop = listRef.current.scrollTop;
+            setTimeout(() => ghost.remove(), 200);
+        }
         setIsOpen(open);
     };
 
@@ -707,6 +720,20 @@ export const Select = ({
                 {menu && <div className={`select-dropdown-arrow ${isOpen ? 'select-dropdown-arrow-open' : ''}`}>
                     <Icon name="FiChevronDown" size={getDropdownArrowSize()} color={effectiveColor}/>
                 </div>}
+                {!menu && onArrow && (
+                    <div
+                        className={`select-dropdown-arrow select-dropdown-arrow-button ${arrowOpen ? 'select-dropdown-arrow-open' : ''}`}
+                        role="button"
+                        tabIndex={0}
+                        aria-label={arrowLabel}
+                        aria-expanded={arrowOpen}
+                        title={arrowLabel}
+                        onClick={(event) => { event.stopPropagation(); onArrow(); }}
+                        onKeyDown={(event) => { if (event.key === 'Enter' || event.key === ' ') { event.preventDefault(); onArrow(); } }}
+                    >
+                        <Icon name="FiChevronDown" size={getDropdownArrowSize()} color={effectiveColor}/>
+                    </div>
+                )}
 
                 {isOpen && createPortal(
                     <div

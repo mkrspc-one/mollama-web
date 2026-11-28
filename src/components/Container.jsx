@@ -1,7 +1,7 @@
 import React, { forwardRef, useEffect, useMemo, useRef, useState } from 'react';
 import { ThemeProvider, useTheme } from '@contexts/ThemeContext';
 import { useGeniePortal } from './Genie';
-import { getBackgroundClass, STATUS_COLORS } from './Page';
+import { BackgroundEffect, getBackgroundClass, STATUS_COLORS } from './Page';
 
 // Borders that can be dragged to resize a Container or Card (`resizable`: true or 'both', 'horizontal', 'vertical'),
 // from any edge or corner: the edge pulled moves and the one across from it stays where it is. The pointer is caught
@@ -483,6 +483,14 @@ export const Container = forwardRef(({
     backgroundSize = 'md', // 'sm', 'md', 'lg' - scale of the repeating pattern
     backgroundMotion = null, // 'drift', 'pulse', or 'none' to stop an animated background
     backgroundFade = 'none', // 'none', 'radial', 'radial-inverse', 'top', 'bottom', 'left', 'right', 'center'
+    backgroundSpeed = 'normal', // 'slow', 'normal', 'fast': how long one loop of a moving background takes
+    effect = null, // A second layer over the background: 'meteors', 'trail', 'silk', 'ripples', 'sparks', 'flicker', 'warp', 'globe'
+    effectTone = 'auto', // The effect's own tone ('auto' takes the background's)
+    effectIntensity = null, // The effect's own strength (null takes the background's)
+    effectSpeed = 'normal', // 'slow', 'normal', 'fast'
+    effectSize = null, // 'sm', 'md', 'lg': the size of what the effect draws
+    effectFade = null, // 'none', 'radial', 'radial-inverse', 'top', 'bottom', 'left', 'right', 'center': where the effect thins out
+    effectMotion = null, // 'none' draws one still frame
     hoverable = false, // true adds a themed hover background + pointer cursor (for list rows, chips)
     backgroundColor = 'transparent', // 'transparent', 'background', 'surface', 'surface-alt', 'primary', 'secondary', 'tertiary' (status colors are not fills)
     theme = null, // Optional theme override for this container and its children
@@ -686,7 +694,7 @@ export const Container = forwardRef(({
     const hoverableClass = hoverable ? `container-hoverable ${filled ? 'container-filled' : ''}` : '';
 
     const backgroundClass = getBackgroundClass({
-        background, backgroundTone, backgroundIntensity, backgroundSize, backgroundMotion, backgroundFade, backgroundColor
+        background, backgroundTone, backgroundIntensity, backgroundSize, backgroundMotion, backgroundFade, backgroundSpeed, backgroundColor, effect
     });
 
     // Pass all props to DOM
@@ -714,6 +722,7 @@ export const Container = forwardRef(({
 
         >
             {children}
+            <BackgroundEffect effect={effect} tone={effectTone} intensity={effectIntensity} speed={effectSpeed} size={effectSize} fade={effectFade} motion={effectMotion} />
             {resizeHandles}
 
             {/* Genie Integration */}

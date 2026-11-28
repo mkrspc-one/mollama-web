@@ -1,4 +1,4 @@
-import React, { createContext, useContext, useState, useEffect, useLayoutEffect } from 'react';
+import React, { createContext, useContext, useState, useEffect, useLayoutEffect, useRef } from 'react';
 import { injectCustomTheme, removeCustomTheme, customThemeClass, injectThemes, loadThemeFonts } from '../styles/theme.compiler.js';
 import { GALLERY_THEMES } from '../styles/theme.gallery.js';
 
@@ -70,7 +70,7 @@ const themes = {
     name: 'Pink',
     description: 'Playful and vibrant design with a pink color palette'
   },
-  ...Object.fromEntries(GALLERY_THEMES.map(({ slug, name, description, tokens }) => [slug, { name, description, dark: tokens.darkMode }]))
+  ...Object.fromEntries(GALLERY_THEMES.map(({ slug, name, description, tokens, settingsOnly }) => [slug, { name, description, dark: tokens.darkMode, settingsOnly: Boolean(settingsOnly) }]))
 };
 
 injectThemes(GALLERY_THEMES);
@@ -89,6 +89,71 @@ const themeBackground = (name) => {
   }
   return backgrounds.get(name);
 };
+
+// Motion effects a person switches on or off, kept in this browser only. `where` is the part of the app it shows
+// on, `kind` is its level (subtle, lively, dramatic, or avoid for advised against), and `on` is how it starts: the subtle ones on. Each is drawn in components/styles/Effects.css under a
+// body class (`fx-toast-exit` for `toastExit`), or by components/Effects.jsx where CSS cannot do it. No element
+// may carry a class that starts with `fx-`: a rule for it would land on <body> whenever an effect has that name.
+export const EFFECTS = [
+  { id: 'toastExit', where: 'Notifications', kind: 'subtle', label: 'Notifications leave', note: 'A dismissed notification fades and the others close up.', on: true },
+  { id: 'toastBar', where: 'Notifications', kind: 'lively', label: 'Countdown bar', note: 'A thin bar runs down until the notification closes.', on: false },
+  { id: 'toastSwipe', where: 'Notifications', kind: 'lively', label: 'Swipe away', note: 'Drag a notification sideways to dismiss it.', on: false },
+  { id: 'confetti', where: 'Notifications', kind: 'dramatic', label: 'Confetti on success', note: 'A small burst in the theme\'s colours beside a success notification.', on: false },
+  { id: 'buttonSpring', where: 'Buttons and switches', kind: 'lively', label: 'Buttons spring back', note: 'A pressed button sinks further and bounces back.', on: false },
+  { id: 'buttonShine', where: 'Buttons and switches', kind: 'dramatic', label: 'Buttons shine', note: 'Light sweeps across a button under the pointer.', on: false },
+  { id: 'clickRipple', where: 'Buttons and switches', kind: 'lively', label: 'Click ripple', note: 'A ring spreads from where a button was pressed.', on: false },
+  { id: 'magnetic', where: 'Buttons and switches', kind: 'dramatic', label: 'Magnetic buttons', note: 'A button leans a few pixels toward the pointer.', on: false },
+  { id: 'dockMagnify', where: 'Buttons and switches', kind: 'dramatic', label: 'Dock magnification', note: 'Section buttons and floating-button helpers grow under the pointer, their neighbours a little.', on: false },
+  { id: 'groupSlide', where: 'Buttons and switches', kind: 'lively', label: 'Sliding selection mark', note: 'A bar glides to the chosen button of a group. Needs a recent browser.', on: false },
+  { id: 'switchSquash', where: 'Buttons and switches', kind: 'lively', label: 'Switches squash', note: 'A switch\'s thumb stretches while it is pressed.', on: false },
+  { id: 'cardStagger', where: 'Cards', kind: 'dramatic', label: 'Cards rise in', note: 'The cards of a page rise in one after another.', on: false },
+  { id: 'cardScroll', where: 'Cards', kind: 'dramatic', label: 'Cards appear on scroll', note: 'A card fades up as it scrolls into view. Needs a recent browser.', on: false },
+  { id: 'cardBeam', where: 'Cards', kind: 'dramatic', label: 'Border light', note: 'A light runs round the border of the card under the pointer.', on: false },
+  { id: 'cardSpotlight', where: 'Cards', kind: 'lively', label: 'Spotlight', note: 'A soft light follows the pointer across a card.', on: false },
+  { id: 'cardTilt', where: 'Cards', kind: 'dramatic', label: 'Tilt', note: 'A card that can be clicked leans toward the pointer.', on: false },
+  { id: 'textReveal', where: 'Text and numbers', kind: 'lively', label: 'Headings come into focus', note: 'A heading fades in from a blur.', on: false },
+  { id: 'gradientText', where: 'Text and numbers', kind: 'dramatic', label: 'Moving gradient title', note: 'A page\'s main heading is filled with the brand colours, slowly moving.', on: false },
+  { id: 'countUp', where: 'Text and numbers', kind: 'lively', label: 'Numbers count up', note: 'Numbers in badges and progress bars count to their new value.', on: false },
+  { id: 'progressShimmer', where: 'Text and numbers', kind: 'dramatic', label: 'Progress shimmer', note: 'Light runs along a progress bar.', on: false },
+  { id: 'glitchText', where: 'Text and numbers', kind: 'avoid', label: 'Glitching headings', note: 'A heading under the pointer jitters. Hard to read.', on: false },
+  { id: 'rowsFade', where: 'Lists and trees', kind: 'subtle', label: 'Rows fade in', note: 'New rows and cards in a list or table fade in.', on: true },
+  { id: 'treeReveal', where: 'Lists and trees', kind: 'subtle', label: 'Tree branches drop in', note: 'The items of an opened branch settle into place.', on: true },
+  { id: 'treeHeight', where: 'Lists and trees', kind: 'lively', label: 'Tree branches unfold', note: 'A branch opens and closes by its height.', on: false },
+  { id: 'rowsStagger', where: 'Lists and trees', kind: 'dramatic', label: 'Rows arrive in turn', note: 'Rows rise in one after another.', on: false },
+  { id: 'rowsGlide', where: 'Lists and trees', kind: 'dramatic', label: 'Rows glide', note: 'Sorting or paging a list cross-fades it, and rows glide where the browser can.', on: false },
+  { id: 'selectExit', where: 'Menus', kind: 'subtle', label: 'Dropdowns fade out', note: 'A closing list fades instead of vanishing.', on: true },
+  { id: 'fabStagger', where: 'Menus', kind: 'subtle', label: 'Helper buttons unfold', note: 'A floating button\'s helpers come out one after another and fade away.', on: true },
+  { id: 'fabSpring', where: 'Menus', kind: 'lively', label: 'Helper buttons spring', note: 'Helpers pop out with a bounce.', on: false },
+  { id: 'genieSpring', where: 'Menus', kind: 'lively', label: 'Menus spring open', note: 'Menus and popovers open with a small bounce.', on: false },
+  { id: 'railSlide', where: 'Pages', kind: 'subtle', label: 'Section buttons slide out', note: 'A chosen section\'s own buttons slide out from beside it.', on: true },
+  { id: 'railGlide', where: 'Pages', kind: 'subtle', label: 'Section buttons make room', note: 'The first column glides aside instead of stepping.', on: true },
+  { id: 'pageEnter', where: 'Pages', kind: 'lively', label: 'Pages fade in', note: 'Every page fades in as it opens.', on: false },
+  { id: 'pageCross', where: 'Pages', kind: 'dramatic', label: 'Pages cross-fade', note: 'Going from one page to another fades the old into the new, from the navigation menu.', on: false }
+];
+export const EFFECT_PRESETS = {
+  none: () => false,
+  subtle: (effect) => effect.kind === 'subtle',
+  lively: (effect) => effect.kind === 'subtle' || effect.kind === 'lively',
+  dramatic: (effect) => effect.kind !== 'avoid',
+  everything: () => true
+};
+const EFFECTS_KEY = 'motionEffects';
+// Meteors and the pointer trail were switches drawn over the page, then backgrounds; they are page effects now,
+// laid over the page's background. An old choice of either kind becomes the page effect.
+const PAGE_EFFECTS = ['meteors', 'trail', 'silk', 'ripples', 'sparks', 'flicker', 'warp', 'globe'];
+const savedEffects = () => {
+  try {
+    const { meteors, cursorTrail, ...kept } = JSON.parse(localStorage.getItem(EFFECTS_KEY)) || {};
+    if (PAGE_EFFECTS.includes(kept.pageBackground)) {
+      kept.pageEffect = kept.pageEffect || kept.pageBackground;
+      kept.pageBackground = '';
+    }
+    if (!kept.pageEffect && (meteors || cursorTrail)) kept.pageEffect = meteors ? 'meteors' : 'trail';
+    return kept;
+  } catch { return {}; }
+};
+const effectClass = (id) => `fx-${id.replace(/[A-Z]/g, (letter) => `-${letter.toLowerCase()}`)}`;
+const wantsStill = () => window.matchMedia?.('(prefers-reduced-motion: reduce)').matches || false;
 
 export const ThemeProvider = ({ children, theme: overrideTheme }) => {
   // Check if this is a nested ThemeProvider (override scenario)
@@ -111,6 +176,44 @@ export const ThemeProvider = ({ children, theme: overrideTheme }) => {
   
   // Light or dark, remembered for each theme
   const [modes, setModes] = useState(savedModes);
+
+  // What the person chose for each effect (and, for every page, `pageBackground` and `pageEffect` with how each is
+  // set: tone, strength, size, fade, animation and speed in `pageBackgroundLook` and `pageEffectLook`), and
+  // what is running: nothing while the system asks for reduced motion.
+  const [effectChoices, setEffectChoices] = useState(savedEffects);
+  const [still, setStill] = useState(wantsStill);
+  const effects = isNestedProvider ? parentContext.effects : {
+    ...Object.fromEntries(EFFECTS.map((effect) => [effect.id, effect.on])),
+    pageBackground: '',
+    pageBackgroundLook: {},
+    pageEffect: '',
+    pageEffectLook: {},
+    ...effectChoices
+  };
+  const fx = isNestedProvider ? parentContext.fx : Object.fromEntries(EFFECTS.map((effect) => [effect.id, Boolean(effects[effect.id]) && !still]));
+  const keepEffects = (next) => {
+    try { localStorage.setItem(EFFECTS_KEY, JSON.stringify(next)); } catch { /* storage may be blocked */ }
+    setEffectChoices(next);
+  };
+  const setEffect = (id, value) => (isNestedProvider ? parentContext.setEffect(id, value) : keepEffects({ ...effectChoices, [id]: value }));
+  const applyEffects = (patch) => (isNestedProvider ? parentContext.applyEffects(patch) : keepEffects({ ...effectChoices, ...patch }));
+  const setEffects = (preset) => (isNestedProvider ? parentContext.setEffects(preset) : keepEffects({
+    ...effectChoices,
+    ...Object.fromEntries(EFFECTS.map((effect) => [effect.id, Boolean(EFFECT_PRESETS[preset]?.(effect))]))
+  }));
+
+  useEffect(() => {
+    if (isNestedProvider || !window.matchMedia) return undefined;
+    const query = window.matchMedia('(prefers-reduced-motion: reduce)');
+    const changed = () => setStill(query.matches);
+    query.addEventListener('change', changed);
+    return () => query.removeEventListener('change', changed);
+  }, [isNestedProvider]);
+
+  useLayoutEffect(() => {
+    if (isNestedProvider) return;
+    EFFECTS.forEach((effect) => document.body.classList.toggle(effectClass(effect.id), fx[effect.id]));
+  });
 
   // Determine the effective current theme
   const currentTheme = isNestedProvider 
@@ -340,8 +443,13 @@ export const ThemeProvider = ({ children, theme: overrideTheme }) => {
     applyCustomTheme,
     clearCustomTheme,
     customTheme,
-    availableThemes: Object.keys(allThemes),
+    availableThemes: Object.keys(allThemes).filter((name) => !allThemes[name].settingsOnly),
     themes: allThemes,
+    effects,
+    fx,
+    setEffect,
+    setEffects,
+    applyEffects,
     themeBackground,
     getThemeInfo: (themeName) => allThemes[themeName] || null,
     isNestedProvider,
@@ -373,4 +481,28 @@ export const useTheme = () => {
     throw new Error('useTheme must be used within a ThemeProvider');
   }
   return context;
-};
+};
+
+// A number that counts to its new value while the `countUp` effect is on; otherwise the value itself.
+export const useCountUp = (value) => {
+  const { fx } = useTheme();
+  const target = Number(value);
+  const counts = fx.countUp && value !== null && value !== '' && Number.isFinite(target);
+  const [shown, setShown] = useState(target);
+  const from = useRef(target);
+  useEffect(() => {
+    if (!counts) return undefined;
+    const start = from.current;
+    const began = performance.now();
+    let frame = requestAnimationFrame(function step(now) {
+      const part = Math.min(1, (now - began) / 600);
+      const next = start + (target - start) * (1 - (1 - part) ** 3);
+      from.current = next;
+      setShown(next);
+      if (part < 1) frame = requestAnimationFrame(step);
+    });
+    return () => cancelAnimationFrame(frame);
+  }, [target, counts]);
+  if (!counts) return value;
+  return Number.isInteger(target) ? Math.round(shown) : Number(shown.toFixed(1));
+};

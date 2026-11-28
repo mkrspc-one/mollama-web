@@ -5,6 +5,7 @@ import {
 } from '@components/Components';
 import { useAuth } from '@contexts/AuthContext';
 import { useTheme } from '@contexts/ThemeContext';
+import { AppearancePanel } from '@components/Effects';
 import { useNotification } from '@contexts/NotificationContext';
 import { authService } from '../client/auth.client';
 import { userService } from '../client/user.client';
@@ -610,7 +611,7 @@ const RolesTab = ({ user }) => {
     );
 };
 
-const BUILT_IN = ['modern', 'minimal', 'vibrant', 'admin', 'pink', 'terminal', 'brutalist', 'chalkboard', 'blueprint', 'darkroom'];
+const BUILT_IN = ['modern', 'minimal', 'vibrant', 'admin', 'pink', ...GALLERY_THEMES.map((doc) => doc.slug)];
 const COLOR_FIELDS = [
     ['primary', 'Primary'], ['primaryAccent', 'Primary accent'],
     ['secondary', 'Secondary'], ['secondaryAccent', 'Secondary accent'],
@@ -917,7 +918,8 @@ const AppearanceTab = ({ user }) => {
 
     return (
         <Container layout="flex-column" gap="3xl" padding="none" width="100%">
-            <Section title="Built-in themes" note="Use one as it is, or copy it as the start of your own. Every theme has a light and a dark variant.">
+            <AppearancePanel themes={(
+                <Container layout="flex-column" gap="sm" padding="none" width="100%">
                 <Switch size="sm" label={`Use the dark variant of ${themes?.[currentTheme]?.name || 'this theme'}`} checked={mode === 'dark'} onChange={() => setMode(mode === 'dark' ? 'light' : 'dark')} />
                 <Container layout="grid" columns="auto" gap="md" padding="none" width="100%">
                     {BUILT_IN.map((slug) => {
@@ -941,7 +943,8 @@ const AppearanceTab = ({ user }) => {
                         );
                     })}
                 </Container>
-            </Section>
+                </Container>
+            )} />
 
             <Section
                 title="My themes"
