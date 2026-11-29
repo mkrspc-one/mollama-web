@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Page, Container, Card, Typography, Button, ButtonGroup, Badge, Divider, Icon, Input, Flow } from '@components/Components';
+import { Page, Container, Card, Typography, Button, ButtonGroup, Badge, Divider, Icon, Input, Flow, Switch } from '@components/Components';
 import { FlowPanel, parseFlow, writeFlow } from '@components/Flow';
 import { useSearchParams } from 'react-router-dom';
 import { useNotification } from '@contexts/NotificationContext';
@@ -10,7 +10,7 @@ import { MemoryManager, ModelBadges } from './ModelsPage';
 
 // Arena page: projects and runs live on the server, which runs the steps; the page edits the plan and shows the run as it changes.
 const LEGACY = 'mollama-arena-prototype-3';
-const SAVED_FIELDS = ['name', 'plan', 'messages', 'master', 'notes', 'phase'];
+const SAVED_FIELDS = ['name', 'plan', 'messages', 'master', 'notes', 'phase', 'template'];
 const MAX_SKILLS = 8;
 const STEP_TEXT = '2xs';
 const list = (value) => String(value || '').split(',').map((item) => item.trim()).filter(Boolean);
@@ -29,6 +29,7 @@ const ROLES = [
     { value: 'analyst', label: 'Analyst', acts: 'worker', skills: ['XLSX', 'Analytics'] },
     { value: 'designer', label: 'Designer', acts: 'worker', skills: ['Frontend Design', 'Visual Explainer', 'Canvas Design'] },
     { value: 'coder', label: 'Coder', acts: 'worker', skills: ['Implement', 'TDD', 'Diagnosing Bugs'] },
+    { value: 'checkpoint', label: 'Checkpoint', acts: 'checkpoint', skills: [] },
     { value: 'reviewer', label: 'Reviewer', acts: 'reviewer', skills: ['Design Review'] },
     { value: 'fact-checker', label: 'Fact-checker', acts: 'reviewer', skills: ['Research', 'Web Search'] },
     { value: 'critic', label: 'Critic', acts: 'reviewer', skills: ['Grill Me'] },
@@ -40,12 +41,18 @@ const CONNECTOR_FIELDS = [
     { key: 'review', label: 'Review link', type: 'switch' },
     { key: 'passes', label: 'What passes', type: 'select', empty: 'The full result', options: [{ value: 'summary', label: 'A summary' }] }
 ];
+const PERMISSIONS = [['read', 'Read my files'], ['save', 'Save to my files'], ['act', 'Act in connected tools']];
+const GROUP_FIELDS = (devices) => [
+    { key: 'most', label: 'Models at once', type: 'select', empty: 'No limit', options: Array.from({ length: 20 }, (_, index) => ({ value: String(index + 1), label: String(index + 1) })) },
+    { key: 'computer', label: 'Every step runs on', type: 'select', empty: "Each step's own", options: devices.map((device) => ({ value: device.id, label: device.name })) },
+    { key: 'minutes', label: 'Time limit (minutes)', type: 'select', empty: 'No limit', options: [5, 10, 15, 30, 60, 120, 240].map((value) => ({ value: String(value), label: String(value) })) }
+];
 const roleOf = (value) => ROLES.find((role) => role.value === value) || null;
 // The master model designs the workflow with the person, by Mollama's own Arena Master skill (choosing a model, skills and
 // tools for each step from the person's own) and Dex's Initiative Kickoff (the outcome, what success looks like, first steps).
 const MASTER_SKILLS = ['Arena Master', 'Initiative Kickoff'];
 const actsOf = (value) => roleOf(value)?.acts || 'worker';
-const ROLE_OPTIONS = ROLES.map(({ value, label, acts }) => ({ value, short: label, label: `${label} · ${acts === 'manager' ? 'plans and reviews' : acts === 'reviewer' ? 'checks the steps before it' : 'does a step'}` }));
+const ROLE_OPTIONS = ROLES.map(({ value, label, acts }) => ({ value, short: label, label: `${label} · ${acts === 'manager' ? 'plans and reviews' : acts === 'checkpoint' ? 'waits for your answer' : acts === 'reviewer' ? 'checks the steps before it' : 'does a step'}` }));
 
 // =============================================================================
 // THE PLAN AS FLOW TEXT
@@ -68,7 +75,10 @@ const readSteps = (text) => {
             tools: list(details.tools),
             skills: list(details.skills),
             files: list(details.files),
-            changes: details.changes === 'true',
+            permissions: list(details.permissions).length ? list(details.permissions) : details.changes === 'true' ? ['act'] : [],
+            each: details.each === 'lines' ? 'lines' : '',
+            timeout: details.timeout || '',
+            otherwise: details.otherwise === 'stop' ? 'stop' : 'go',
             after: edges.filter((edge) => edge.target === entry.id).map((edge) => edge.source)
         };
     });
@@ -272,11 +282,12 @@ const checkPlan = (steps, pickers) => {
         const loaded = pickers.models[step.device]?.loaded;
         if (!step.instructions || step.instructions === 'New step') add(step.id, 'Write what this step should do.');
         if (!roleOf(step.role)) add(step.id, 'Choose a role.');
-        if (!step.model) add(step.id, 'Choose a model.');
+        if (step.acts === 'checkpoint') { /* a checkpoint waits for the person and needs no model */ }
+        else if (!step.model) add(step.id, 'Choose a model.');
         else if (!device) add(step.id, 'Its computer is no longer on your account.');
         else if (!device.online || device.paused) add(step.id, `${device.name} is ${device.paused ? 'paused' : 'offline'}.`);
         else if (loaded && !model) add(step.id, `${step.model} is not on ${device.name}.`);
-        if (model && !usesTools(model) && step.tools.length > 0) add(step.id, `${model.displayName || model.name} cannot use tools.`);
+        if (step.acts !== 'checkpoint' && model && !usesTools(model) && step.tools.length > 0) add(step.id, `${model.displayName || model.name} cannot use tools.`);
         if (step.skills.length > MAX_SKILLS) add(step.id, `At most ${MAX_SKILLS} skills a step.`);
         if (step.acts === 'reviewer' && !step.after.some((id) => steps.find((other) => other.id === id)?.acts === 'worker')) add(step.id, 'A reviewer needs a worker step connected into it.');
         if (step.acts === 'manager' && step.after.some((id) => steps.find((other) => other.id === id)?.acts !== 'manager')) add(step.id, 'A manager waits only on another manager.');
@@ -302,7 +313,7 @@ const checkPlan = (steps, pickers) => {
 // =============================================================================
 // THE RUN
 // =============================================================================
-const ACTIVE = new Set(['working', 'review', 'reviewing', 'watching']);
+const ACTIVE = new Set(['working', 'review', 'reviewing', 'watching', 'asking']);
 const STEP_LOOK = {
     waiting: { label: 'Waiting', color: 'default', canvas: 'neutral' },
     working: { label: 'Working', color: 'tertiary', canvas: 'tertiary' },
@@ -313,7 +324,8 @@ const STEP_LOOK = {
     failed: { label: 'Failed', color: 'error', canvas: 'error' },
     skipped: { label: 'Skipped', color: 'default', canvas: 'neutral' },
     stopped: { label: 'Stopped', color: 'default', canvas: 'neutral' },
-    watching: { label: 'Watching its steps', color: 'warning', canvas: 'warning' }
+    watching: { label: 'Watching its steps', color: 'warning', canvas: 'warning' },
+    asking: { label: 'Waiting for your answer', color: 'primary', canvas: 'primary' }
 };
 const lookOf = (step) => STEP_LOOK[step.state === 'done' && step.accepted === false ? 'partly' : step.state] || STEP_LOOK.waiting;
 const RUN_LOOK = {
@@ -342,7 +354,9 @@ To draw or change the plan, write the whole plan as one block:
 </Flow>
 An Edge means the target waits for the source and is given its result. Keep the ids of steps already there. Lay steps out left to right, about 340 apart across and 220 down. Every plan has at least one manager step (role="manager"): the top one waits on nothing and writes the final answer, a manager may lead a branch under another manager, and each step is reviewed by the nearest manager connected before it, or by a reviewer step connected after it. Give each step the best model for it from the list: one that can use tools for lookups, files or programs; a coding model for code; the most context for long material; images for pictures; a thinking or large model for judgement; a small local model for plain drafting; a different model from the step it checks for a reviewer; the most reliable for the manager. Use only the person's own free models (their computers and pools): never put a paid online model in a plan, even when it would be better; the person may move a step to one themselves, and then say what it will cost. Spread steps that run at the same time across computers, and avoid models that are too large or offline. At most eight skills a step. A step may carry files: files="PATH,PATH" lists FilesystemOne paths the step's model reads; keep the files the person attached to a step, and give a step the files it needs.
 
-Reply like a chat: a few short lines saying what you drew and why each step has its model. When the person changed the plan, say plainly whether each change is a good idea and why, and redraw only when they ask or a change breaks the plan. Ask at most two questions when the outcome is unclear.`;
+Reply like a chat: a few short lines saying what you drew and why each step has its model. When the person changed the plan, say plainly whether each change is a good idea and why, and redraw only when they ask or a change breaks the plan. Ask at most two questions when the outcome is unclear.
+
+More step settings, written in the Node's details: role="checkpoint" is a step with no model that waits for the person to approve or turn down what the steps before it handed over (timeout="MINUTES", default 60, and otherwise="go" or "stop" for what happens with no answer); use one before anything that cannot be undone. each="lines" runs a worker once for each line of what it is handed. permissions="read,save,act" lists what a step may do: read the person's files, save to their files, act in connected tools; give only what the step needs (the old changes="true" means act). A Group may carry most="N" (models at once, 1 to 20), computer="DEVICE ID" (every step in it runs there) and minutes="N" (a time limit), and a step names its group with group="GROUP ID". While a run is going, the master may improve steps not started yet; the person can undo each change.`;
 
 // The master model only designs. Its skills are given to it to read, never switched on, so no skill's functions are offered,
 // and its chat has no connected tools: any action belongs to a step on the canvas.
@@ -388,7 +402,7 @@ const arenaBlock = ({ pickers, plan, problems, steps, changes, locked }) => {
         lines.push(`- ${device.name} [device="${device.id}"]${device.kind === 'cloud' ? ' (online service, paid from credit: never put these in a plan; only the person chooses them)' : device.kind === 'pool' ? ' (a pool: uses all of its computers)' : ''}${models.length ? '' : ': no chat models'}`);
         for (const model of models) lines.push(`  - model="${model.name}" ${model.displayName && model.displayName !== model.name ? `(${model.displayName}) ` : ''}${abilitiesOf(model)}`);
     }
-    lines.push('', `ROLES: ${ROLES.map((role) => `${role.value} (${role.acts})`).join(', ')}.`);
+    lines.push('', `ROLES: ${ROLES.map((role) => `${role.value} (${role.acts})`).join(', ')}. A checkpoint needs no model. Step settings: each="lines", permissions="read,save,act", timeout and otherwise (checkpoint). Group settings: most, computer, minutes.`);
     lines.push(`ROLE SKILLS (ids): ${ROLES.filter((role) => role.skills.length).map((role) => `${role.value}: ${pickers.skillsFor(role.value).join(', ') || 'none here'}`).join('; ')}. Use find_skill for others; a skill may be written by id or name.`);
     lines.push(`CONNECTED TOOLS: ${pickers.tools.length ? pickers.tools.map((tool) => `${tool.id} (${tool.name}${tool.ready ? '' : ', not ready'})`).join(', ') : 'none'}. Web search, reading a page, the calculator and the date are always on for a model that can use tools.`);
     lines.push('A step may carry files: files="PATH,PATH" in its details lists FilesystemOne paths (the person sets them in the settings of the step). Documents attached to a message are for you to read; a step only has the files its files attribute lists.');
@@ -418,7 +432,9 @@ const planChanges = (before, after, pickers) => {
         if (old.tools.join() !== step.tools.join()) out.push(`set the tools of "${step.name}" to ${step.tools.join(', ') || 'none'}`);
         if (old.skills.join() !== step.skills.join()) out.push(`set the skills of "${step.name}" to ${step.skills.map((skill) => pickers.skills.find((one) => one.id === skill)?.name || skill).join(', ') || 'none'}`);
         if (old.files.join() !== step.files.join()) out.push(`set the files of "${step.name}" to ${step.files.join(', ') || 'none'}`);
-        if (old.changes !== step.changes) out.push(`${step.changes ? 'allowed' : 'stopped'} "${step.name}" ${step.changes ? 'to change things' : 'from changing things'}`);
+        if (old.permissions.join() !== step.permissions.join()) out.push(`set what "${step.name}" may do to ${step.permissions.join(', ') || 'nothing beyond reading its own handed results'}`);
+        if (old.each !== step.each) out.push(`${step.each ? 'made' : 'stopped making'} "${step.name}" run once for each line`);
+        if (old.timeout !== step.timeout || old.otherwise !== step.otherwise) out.push(`changed the waiting time or the fallback of the checkpoint "${step.name}"`);
     }
     for (const [id, step] of was) if (!now.has(id)) out.push(`deleted the step "${step.name}"`);
     const [a, b] = [edges(before), edges(after)];
@@ -452,7 +468,7 @@ const when = (iso) => (iso ? new Date(iso).toLocaleString([], { day: 'numeric', 
 // SMALL PARTS
 // =============================================================================
 const Line = ({ entry }) => {
-    const look = { draft: ['FiFileText', 'text', 'Draft'], review: ['FiSearch', 'text', 'Review'], note: ['FiMessageSquare', 'warning', 'Note'], accept: ['FiCheck', 'success', 'Accepted'], kept: ['FiAlertTriangle', 'warning', 'Kept'], error: ['FiAlertCircle', 'error', 'Error'] }[entry.kind] || ['FiFileText', 'text', entry.kind];
+    const look = { draft: ['FiFileText', 'text', 'Draft'], review: ['FiSearch', 'text', 'Review'], replan: ['FiRefreshCw', 'primary', 'Master improved a step'], note: ['FiMessageSquare', 'warning', 'Note'], accept: ['FiCheck', 'success', 'Accepted'], kept: ['FiAlertTriangle', 'warning', 'Kept'], error: ['FiAlertCircle', 'error', 'Error'] }[entry.kind] || ['FiFileText', 'text', entry.kind];
     return (
         <Container layout="flex-column" gap="none" padding="none" width="100%">
             <Container layout="flex" gap="xs" align="center" padding="none">
@@ -477,6 +493,162 @@ const StepResult = ({ step, title }) => (
         {(step.log || []).map((entry, index) => <Line key={index} entry={entry} />)}
     </Container>
 );
+
+const genieOf = (width, content) => ({ trigger: 'click', width, padding: 'sm', content });
+const resultOf = (step) => step?.result ?? [...(step?.log || [])].reverse().find((entry) => entry.kind === 'accept' || entry.kind === 'draft')?.text ?? '';
+const sizeOf = (chars) => (chars >= 1000 ? `${(chars / 1000).toFixed(1)}k characters` : `${chars || 0} characters`);
+const fromText = (run, runs) => {
+    const earlier = runs.find((entry) => entry.id === run.from?.run);
+    const step = (earlier?.steps || run.steps).find((entry) => entry.id === run.from?.at);
+    return `Again from step ${step?.name || run.from?.at} of run ${run.from?.number ?? earlier?.number ?? ''}`.trim();
+};
+
+// What Start shows first: the estimate, and an optional time limit for the run.
+const StartPanel = ({ projectId, prepare, onStart }) => {
+    const [estimate, setEstimate] = useState(null);
+    const [failed, setFailed] = useState(false);
+    const [minutes, setMinutes] = useState('');
+    useEffect(() => {
+        let current = true;
+        (async () => {
+            try {
+                await prepare();
+                const result = await arenaService.estimate(projectId);
+                if (current) setEstimate(result.estimate);
+            } catch {
+                if (current) setFailed(true);
+            }
+        })();
+        return () => { current = false; };
+    }, [projectId]); // eslint-disable-line react-hooks/exhaustive-deps
+    const guessed = estimate && (!estimate.fromEarlierRuns || (estimate.computers || []).some((entry) => entry.guessed));
+    const about = estimate ? Math.max(1, Math.round(estimate.minutes)) : 0;
+    return (
+        <Container layout="flex-column" gap="sm" padding="none" width="100%">
+            <Typography size="xs" weight="semibold">{estimate ? `About ${about} ${about === 1 ? 'minute' : 'minutes'}` : failed ? 'No estimate' : 'Working out how long it will take…'}</Typography>
+            {failed && <Typography size="xxs" color="muted">The estimate could not be made. You can still start the run.</Typography>}
+            {(estimate?.computers || []).map((entry) => (
+                <Container key={entry.device} layout="flex-column" gap="none" padding="none" width="100%">
+                    <Typography size="xxs" weight="medium">{entry.name}</Typography>
+                    <Typography size="xxs" color="muted">{[].concat(entry.models || []).join(', ') || 'No model'} · {entry.loads} {entry.loads === 1 ? 'load' : 'loads'} · about {Math.round(entry.seconds)} s</Typography>
+                </Container>
+            ))}
+            {estimate?.reviewSeconds > 0 && <Typography size="xxs" color="muted">Review: about {Math.round(estimate.reviewSeconds)} s</Typography>}
+            {guessed && <Typography as="p" size="xxs" color="warning" margin="none">This is a guess: there are no earlier runs of this plan on these computers to go by.</Typography>}
+            <Input size="xs" type="number" min={1} width="100%" label="Time limit (minutes)" placeholder="No limit" value={minutes} onChange={(event) => setMinutes(event.target.value)} />
+            <Button size="xs" color="primary" onClick={() => onStart(Number(minutes) > 0 ? { minutes: Math.round(Number(minutes)) } : {})}><Icon name="FiPlay" size="xs" />Start</Button>
+        </Container>
+    );
+};
+
+const ShelfText = ({ runId, name }) => {
+    const [text, setText] = useState(null);
+    useEffect(() => {
+        let current = true;
+        arenaService.file(runId, name).then((result) => current && setText(result.text ?? '')).catch((error) => current && setText(describeError(error, 'The file could not be read.')));
+        return () => { current = false; };
+    }, [runId, name]);
+    return (
+        <Container layout="flex-column" gap="xs" padding="none" width="100%">
+            <Typography size="xs" weight="semibold">{name}</Typography>
+            <Container layout="flex-column" gap="none" padding="none" width="100%" maxHeight="50vh" overflow="auto">
+                {text === null ? <Typography size="xxs" color="muted">Reading…</Typography> : <Typography as="div" size="xxs"><Markdown text={text} /></Typography>}
+            </Container>
+        </Container>
+    );
+};
+
+// A checkpoint waiting for the person: what it asks, what the steps before it handed over, and the two answers.
+const CheckpointAnswer = ({ entry, run, onAnswer }) => {
+    const [text, setText] = useState('');
+    const [sending, setSending] = useState(false);
+    const handed = (entry.after || []).map((id) => run.steps.find((step) => step.id === id)).filter(Boolean);
+    const answer = async (approve) => {
+        setSending(true);
+        try { await onAnswer(entry.id, { approve, ...(text.trim() ? { text: text.trim() } : {}) }); } finally { setSending(false); }
+    };
+    return (
+        <Card layout="flex-column" padding="sm" gap="xs" borderStrength="soft" width="100%">
+            <Typography size="xxs" weight="semibold">Waiting for your answer</Typography>
+            <Typography as="p" size="xxs" margin="none">{entry.instructions}</Typography>
+            {handed.map((step) => (
+                <Container key={step.id} layout="flex-column" gap="none" padding="none" width="100%">
+                    <Typography size="xxs" color="muted">Handed over by {step.name}</Typography>
+                    <Container layout="flex-column" gap="none" padding="none" width="100%" maxHeight="20vh" overflow="auto"><Typography as="p" size="xxs" margin="none">{resultOf(step) || 'Nothing written.'}</Typography></Container>
+                </Container>
+            ))}
+            <Input size="xs" multiline rows={2} width="100%" value={text} onChange={(event) => setText(event.target.value)} placeholder="A note with your answer (optional)" aria-label="Your answer" />
+            <ButtonGroup size="xs" spaced selectable={false} justify="end">
+                <Button size="xs" color="secondary" disabled={sending} onClick={() => answer(false)}><Icon name="FiX" size="xs" />Turn down</Button>
+                <Button size="xs" color="primary" disabled={sending} onClick={() => answer(true)}><Icon name="FiCheck" size="xs" />Approve</Button>
+            </ButtonGroup>
+        </Card>
+    );
+};
+
+// Run it again on another model: pick a computer and model from the page's pickers.
+const ReplayBox = ({ pickers, onReplay }) => {
+    const [pick, setPick] = useState({ device: '', model: '' });
+    return (
+        <Container layout="flex-column" gap="xs" padding="none" width="100%">
+            <Typography size="xxs" color="muted">Run this step again on another model</Typography>
+            <StepPicker values={pick} set={(change) => setPick((now) => ({ ...now, ...change }))} pickers={pickers} />
+            <Button size="xs" disabled={!pick.model} onClick={() => onReplay({ model: pick.model, device: pick.device || pickers.preferred })}><Icon name="FiRepeat" size="xs" />Run again on another model</Button>
+        </Container>
+    );
+};
+
+const StepExtras = ({ ran, pickers }) => {
+    const given = ran.given || [];
+    const sources = ran.sources || [];
+    const receipts = ran.receipts || [];
+    const replays = ran.replays || [];
+    if (!given.length && !sources.length && !ran.web && !receipts.length && !replays.length) return null;
+    return (
+        <Card layout="flex-column" padding="sm" gap="xs" borderStrength="soft" width="100%">
+            {ran.web && <Badge size="xxs" color="warning">Drew on the web: facts unchecked</Badge>}
+            {given.length > 0 && (
+                <Container layout="flex-column" gap="none" padding="none" width="100%">
+                    <Typography size="xxs" weight="semibold">Files it was given</Typography>
+                    {given.map((file) => <Typography key={file.path} size="xxs" color={file.error ? 'error' : 'muted'} truncate>{file.path.split('/').pop()} · {file.error || sizeOf(file.chars)}</Typography>)}
+                </Container>
+            )}
+            {sources.length > 0 && (
+                <Container layout="flex" wrap align="center" gap="xs" padding="none" width="100%">
+                    <Typography size="xxs" weight="semibold">Sources</Typography>
+                    {sources.map((source) => <Badge key={source} size="xxs" color="default">{source}</Badge>)}
+                </Container>
+            )}
+            {receipts.length > 0 && (
+                <Container layout="flex-column" gap="none" padding="none" width="100%">
+                    <Typography size="xxs" weight="semibold">Outside actions taken once</Typography>
+                    {receipts.map((receipt, index) => <Typography key={index} size="xxs" color="muted">{receipt.tool} · {when(receipt.at)}</Typography>)}
+                </Container>
+            )}
+            {replays.length > 0 && (
+                <Container layout="flex-column" gap="xs" padding="none" width="100%">
+                    <Typography size="xxs" weight="semibold">Same step on other models</Typography>
+                    <Container layout="grid" columns={Math.min(replays.length + 1, 2)} gap="xs" padding="none" width="100%">
+                        <Card layout="flex-column" padding="xs" gap="xs" borderStrength="soft">
+                            <Typography size="xxs" weight="semibold">Original</Typography>
+                            <Typography as="p" size="xxs" margin="none">{resultOf(ran) || 'Nothing written.'}</Typography>
+                        </Card>
+                        {replays.map((replay, index) => (
+                            <Card key={index} layout="flex-column" padding="xs" gap="xs" borderStrength="soft">
+                                <Container layout="flex" gap="xs" align="center" padding="none" wrap>
+                                    <Typography size="xxs" weight="semibold">{replay.model}</Typography>
+                                    <Badge size="xxs" color={replay.state === 'done' ? 'success' : replay.state === 'failed' ? 'error' : 'tertiary'}>{replay.state === 'done' ? 'Done' : replay.state === 'failed' ? 'Failed' : 'Working'}</Badge>
+                                </Container>
+                                <Typography size="xxs" color="muted">{pickers.deviceOf(replay.device)?.name || ''}</Typography>
+                                {replay.result && <Typography as="p" size="xxs" margin="none">{replay.result}</Typography>}
+                            </Card>
+                        ))}
+                    </Container>
+                </Container>
+            )}
+        </Card>
+    );
+};
 
 const MasterChat = ({ project, name, writing, live, locked, attached, onAttach, onRemoveFile, onSend, onStop }) => {
     const [words, setWords] = useState('');
@@ -575,11 +747,52 @@ const MasterNotes = ({ project, run, running, onNote }) => {
     );
 };
 
-const MasterFiles = ({ attached, steps }) => {
+const MasterFiles = ({ attached, steps, run, project, username }) => {
+    const { error: notifyError, success } = useNotification();
+    const [saving, setSaving] = useState(false);
     const stepFiles = steps.flatMap((step) => step.files.map((path) => ({ path, step: step.name })));
-    if (attached.files.length === 0 && stepFiles.length === 0) return <Typography size="xxs" color="muted">No files yet. Attach a document to a message, or add files to a step in its settings.</Typography>;
+    const shelf = run?.shelf || [];
+    const folder = `/${folderPart(username)}/Arena/${folderPart(project.name)}`;
+    const save = async (files, done) => {
+        setSaving(true);
+        try {
+            for (const file of files) {
+                const { text } = await arenaService.file(run.id, file.name);
+                await fileService.save(folder, folderPart(file.name), text ?? '');
+            }
+            success(done);
+        } catch (error) {
+            notifyError(describeError(error, 'The file could not be saved to your files.'));
+        } finally {
+            setSaving(false);
+        }
+    };
+    const savable = shelf.filter((file) => !file.path);
+    if (attached.files.length === 0 && stepFiles.length === 0 && shelf.length === 0) return <Typography size="xxs" color="muted">No files yet. Attach a document to a message, or add files to a step in its settings. What a run makes appears here.</Typography>;
     return (
         <Container layout="flex-column" gap="xs" padding="none" width="100%" maxHeight="50vh" overflow="auto">
+            {shelf.length > 0 && (
+                <>
+                    <Container layout="flex" justify="between" align="center" gap="xs" padding="none" width="100%" wrap={false}>
+                        <Typography size="xxs" weight="semibold">Run {run.number} files</Typography>
+                        {savable.length > 1 && <Button size="xxs" flat disabled={saving} onClick={() => save(savable, `${savable.length} files saved to ${folder}.`)}><Icon name="FiSave" size="xs" />Save all</Button>}
+                    </Container>
+                    {shelf.map((file) => (
+                        <Container key={file.name} layout="flex" gap="xs" align="center" padding="none" width="100%" wrap={false}>
+                            <Icon name="FiFileText" size="xs" />
+                            <Container layout="flex-column" gap="none" padding="none" flexFill>
+                                <Typography size="xxs" truncate>{file.name}</Typography>
+                                <Typography size="xxs" color="muted" truncate>{file.kind === 'given' ? 'Given' : file.kind === 'final' ? 'Final answer' : 'Result'} · {file.from} · {sizeOf(file.chars)}</Typography>
+                            </Container>
+                            <Button size="xxs" flat genieTrigger="click" genie={genieOf('420px', <ShelfText runId={run.id} name={file.name} />)}>View</Button>
+                            {file.path
+                                ? <Typography size="xxs" color="muted" truncate>{file.path}</Typography>
+                                : <Button size="xxs" flat disabled={saving} onClick={() => save([file], `${file.name} saved to ${folder}.`)} title={`Save to ${folder}`}><Icon name="FiSave" size="xs" />Save to my files</Button>}
+                        </Container>
+                    ))}
+                    <Divider />
+                </>
+            )}
             {attached.files.map((file) => (
                 <Container key={file.id} layout="flex" gap="xs" align="center" padding="none" width="100%" wrap={false}>
                     <Icon name="FiFileText" size="xs" />
@@ -600,7 +813,7 @@ const MasterFiles = ({ attached, steps }) => {
 
 // The master model: chosen with the chat page's picker, given skills with the chat page's table, and shown every model
 // it can give a step.
-const MasterPanel = ({ project, pickers, master, onMaster, writing, live, locked, attached, onAttach, onRemoveFile, onSend, onStop, onFull, run, running, steps, onNote }) => {
+const MasterPanel = ({ project, pickers, master, onMaster, writing, live, locked, attached, onAttach, onRemoveFile, onSend, onStop, onFull, run, running, steps, onNote, username }) => {
     const [pop, setPop] = useState(null);
     const [section, setSection] = useState('chat');
     // The master model starts on one of the person's own free models; they may choose any, a paid online one included.
@@ -639,29 +852,82 @@ const MasterPanel = ({ project, pickers, master, onMaster, writing, live, locked
             </ButtonGroup>
             {section === 'chat' && <MasterChat project={project} name={name} writing={writing} live={live} locked={locked} attached={attached} onAttach={onAttach} onRemoveFile={onRemoveFile} onSend={onSend} onStop={onStop} />}
             {section === 'notes' && <MasterNotes project={project} run={run} running={running} onNote={onNote} />}
-            {section === 'files' && <MasterFiles attached={attached} steps={steps} />}
+            {section === 'files' && <MasterFiles attached={attached} steps={steps} run={run} project={project} username={username} />}
         </Container>
     );
 };
 
-const RunsView = ({ runs }) => {
+const Trace = ({ run }) => {
+    const [open, setOpen] = useState(false);
+    const raw = run.trace;
+    if (!raw) return null;
+    const entries = Array.isArray(raw) ? raw : raw.entries || raw.list || [];
+    const seconds = raw.seconds ?? raw.totalSeconds ?? entries.reduce((sum, entry) => sum + (Number(entry.seconds) || 0), 0);
+    return (
+        <Container layout="flex-column" gap="xs" padding="none" width="100%">
+            <Button size="xxs" flat align="start" onClick={() => setOpen((now) => !now)}>
+                <Icon name={open ? 'FiChevronDown' : 'FiChevronRight'} size="xs" />{raw.turns ?? entries.length} turns · {Math.round(seconds)} s · {raw.swaps ?? raw.modelSwaps ?? 0} model swaps
+            </Button>
+            {open && (
+                <Container layout="flex-column" gap="none" padding="none" width="100%" maxHeight="30vh" overflow="auto">
+                    {entries.length === 0 && <Typography size="xxs" color="muted">No entries.</Typography>}
+                    {entries.map((entry, index) => (
+                        <Container key={index} layout="flex" gap="xs" align="center" padding="none" width="100%" wrap={false}>
+                            <Icon name={entry.ok === false ? 'FiAlertCircle' : 'FiCheck'} size="xs" color={entry.ok === false ? 'error' : 'success'} />
+                            <Typography size="xxs" truncate flexFill>{entry.what || entry.key}</Typography>
+                            <Typography size="xxs" color="muted" truncate>{entry.model}</Typography>
+                            <Typography size="xxs" color="muted">{Math.round(Number(entry.seconds) || 0)} s</Typography>
+                        </Container>
+                    ))}
+                </Container>
+            )}
+        </Container>
+    );
+};
+
+const RunChanges = ({ run, onUndo }) => {
+    const changes = run.changes || [];
+    if (!changes.length) return null;
+    const nameOf = (id) => run.steps.find((step) => step.id === id)?.name || id;
+    return (
+        <Container layout="flex-column" gap="xs" padding="none" width="100%">
+            <Typography size="xxs" weight="semibold">Improvements the master made</Typography>
+            {changes.map((change) => (
+                <Container key={change.n} layout="flex" gap="xs" align="center" padding="none" width="100%" wrap={false}>
+                    <Container layout="flex-column" gap="none" padding="none" flexFill>
+                        <Typography size="xxs" truncate>{nameOf(change.step)}{change.undone ? ' (undone)' : ''}</Typography>
+                        <Typography size="xxs" color="muted" truncate>{change.who} · {when(change.at)}{change.before?.model !== change.after?.model ? ` · ${change.before?.model || 'model'} to ${change.after?.model || 'model'}` : ''}{change.before?.instructions !== change.after?.instructions ? ' · new instructions' : ''}</Typography>
+                    </Container>
+                    {runActive(run) && !change.undone && <Button size="xxs" flat onClick={() => onUndo(run.id, change.n)}><Icon name="FiRotateCcw" size="xs" />Undo</Button>}
+                </Container>
+            ))}
+        </Container>
+    );
+};
+
+const RunsView = ({ runs, onUndo }) => {
     const [compare, setCompare] = useState([]);
     if (runs.length === 0) return <Typography size="xxs" color="muted">No runs yet. Each run is kept here, so earlier results can be compared.</Typography>;
     const chosen = compare.map((id) => runs.find((run) => run.id === id)).filter(Boolean);
     return (
-        <Container layout="flex-column" gap="sm" padding="none" width="100%">
+        <Container layout="flex-column" gap="sm" padding="none" width="100%" maxHeight="70vh" overflow="auto">
             <Typography size="xs" weight="semibold">Runs</Typography>
             {runs.map((run) => (
-                <Container key={run.id} layout="flex" justify="between" align="center" gap="xs" padding="none" width="100%" wrap={false}>
-                    <Container layout="flex-column" gap="none" padding="none">
-                        <Typography size="xxs" weight="semibold">Run {run.number} · {runLook(run).label}</Typography>
-                        <Typography size="xxs" color="muted">{when(run.startedAt)} · {run.master?.model || 'The manager'} managing</Typography>
+                <Container key={run.id} layout="flex-column" gap="xs" padding="none" width="100%">
+                    <Container layout="flex" justify="between" align="center" gap="xs" padding="none" width="100%" wrap={false}>
+                        <Container layout="flex-column" gap="none" padding="none">
+                            <Typography size="xxs" weight="semibold">Run {run.number} · {runLook(run).label}</Typography>
+                            <Typography size="xxs" color="muted">{when(run.startedAt)} · {run.master?.model || 'The manager'} managing{run.minutes ? ` · ${run.minutes} min limit` : ''}</Typography>
+                            {run.from && <Typography size="xxs" color="muted">{fromText(run, runs)}</Typography>}
+                        </Container>
+                        {runs.length > 1 && (
+                            <Button size="xxs" flat selected={compare.includes(run.id)} onClick={() => setCompare((now) => (now.includes(run.id) ? now.filter((id) => id !== run.id) : [...now, run.id].slice(-2)))}>
+                                <Icon name="FiColumns" size="xs" />{compare.includes(run.id) ? 'Chosen' : 'Compare'}
+                            </Button>
+                        )}
                     </Container>
-                    {runs.length > 1 && (
-                        <Button size="xxs" flat selected={compare.includes(run.id)} onClick={() => setCompare((now) => (now.includes(run.id) ? now.filter((id) => id !== run.id) : [...now, run.id].slice(-2)))}>
-                            <Icon name="FiColumns" size="xs" />{compare.includes(run.id) ? 'Chosen' : 'Compare'}
-                        </Button>
-                    )}
+                    <Trace run={run} />
+                    <RunChanges run={run} onUndo={onUndo} />
                 </Container>
             ))}
             {chosen.length === 2 && (
@@ -685,7 +951,29 @@ const RunsView = ({ runs }) => {
     );
 };
 
-const ProjectMenu = ({ project, projects, running, onOpen, onRename, onDelete }) => (
+const TemplateList = ({ onPick }) => {
+    const [templates, setTemplates] = useState(null);
+    useEffect(() => {
+        let current = true;
+        arenaService.templates().then((result) => current && setTemplates(result.templates || [])).catch(() => current && setTemplates([]));
+        return () => { current = false; };
+    }, []);
+    if (!templates) return <Typography size="xxs" color="muted">Reading templates…</Typography>;
+    if (!templates.length) return <Typography size="xxs" color="muted">No templates yet.</Typography>;
+    return (
+        <Container layout="flex-column" gap="xs" padding="none" width="100%" maxHeight="30vh" overflow="auto">
+            {templates.map((entry) => (
+                <Button key={entry.id} size="xs" flat align="start" title={entry.task || entry.name} onClick={() => onPick(entry.id)}>
+                    <Icon name="FiLayout" size="xs" />{entry.name}{entry.builtIn ? '' : ' (yours)'}
+                </Button>
+            ))}
+        </Container>
+    );
+};
+
+const ProjectMenu = ({ project, projects, running, onOpen, onRename, onDelete, onTemplate, onFromTemplate }) => {
+    const [templates, setTemplates] = useState(false);
+    return (
     <Container layout="flex-column" gap="sm" padding="none" width="100%">
         <Input size="xs" width="100%" label="Name" value={project.name} onChange={(event) => onRename(event.target.value)} />
         <Typography size="xxs" weight="semibold">Projects</Typography>
@@ -696,9 +984,13 @@ const ProjectMenu = ({ project, projects, running, onOpen, onRename, onDelete })
                 </Button>
             ))}
         </Container>
+        <Button size="xs" flat align="start" onClick={() => setTemplates((now) => !now)}><Icon name="FiLayout" size="xs" />New from a template<Icon name={templates ? 'FiChevronUp' : 'FiChevronDown'} size="xs" /></Button>
+        {templates && <TemplateList onPick={onFromTemplate} />}
+        <Switch size="xs" label="Keep as a template" checked={Boolean(project.template)} onChange={(event) => onTemplate(event.target.checked)} />
         <Button size="xs" color="error" flat align="start" disabled={running} onClick={onDelete}><Icon name="FiTrash2" size="xs" />Delete this project</Button>
     </Container>
-);
+    );
+};
 
 // =============================================================================
 // THE PAGE: ONE FLOW, WITH EVERYTHING ELSE FLOATING ON IT
@@ -883,9 +1175,19 @@ const ArenaPage = () => {
 
     const stepFields = useCallback((details) => {
         const model = pickers.modelOf(details.device, details.model);
-        return [
+        const head = [
             ...(details.state ? [{ key: 'state', label: 'Now', readOnly: true, wide: true }] : []),
-            { key: 'role', label: 'Role', type: 'select', wide: true, options: ROLE_OPTIONS, sets: (value) => ({ skills: pickers.skillsFor(value).join(',') }) },
+            { key: 'role', label: 'Role', type: 'select', wide: true, options: ROLE_OPTIONS, sets: (value) => ({ skills: pickers.skillsFor(value).join(',') }) }
+        ];
+        if (details.role === 'checkpoint') {
+            return [
+                ...head,
+                { key: 'timeout', label: 'Wait (minutes)', type: 'number', least: 1, most: 1440 },
+                { key: 'otherwise', label: 'With no answer', type: 'select', options: [{ value: 'go', label: 'Go on' }, { value: 'stop', label: 'Stop the run' }] }
+            ];
+        }
+        return [
+            ...head,
             {
                 key: 'model',
                 label: 'Model',
@@ -907,7 +1209,24 @@ const ArenaPage = () => {
                 text: (values) => list(values.files).map((path) => path.split('/').pop()),
                 render: ({ values, set }) => <StepFiles values={values} set={set} project={project} username={user?.username} />
             },
-            ...(list(details.tools).length > 0 ? [{ key: 'changes', label: 'May change things', type: 'switch', wide: true }] : []),
+            { key: 'each', label: 'Each', type: 'custom', wide: true, text: (values) => (values.each === 'lines' ? 'Once for each line' : ''), render: ({ values, set }) => <Switch size="xs" label="Run for each line" checked={values.each === 'lines'} onChange={(event) => set({ each: event.target.checked ? 'lines' : '' })} /> },
+            {
+                key: 'permissions',
+                label: 'May',
+                type: 'custom',
+                wide: true,
+                text: (values) => list(values.permissions).map((key) => PERMISSIONS.find(([one]) => one === key)?.[1] || key),
+                render: ({ values, set }) => {
+                    const held = list(values.permissions).length || values.changes !== 'true' ? list(values.permissions) : ['act'];
+                    return (
+                        <Container layout="flex-column" gap="none" padding="none" width="100%">
+                            {PERMISSIONS.map(([key, label]) => (
+                                <Switch key={key} size="xs" label={label} checked={held.includes(key)} onChange={(event) => set({ changes: '', permissions: PERMISSIONS.map(([one]) => one).filter((one) => (one === key ? event.target.checked : held.includes(one))).join(',') })} />
+                            ))}
+                        </Container>
+                    );
+                }
+            },
             {
                 key: 'skills',
                 label: 'Skills',
@@ -1069,24 +1388,62 @@ ${ask}` }, {
 
     const stepPanel = (entry) => {
         const ran = run?.steps.find((step) => step.id === entry.id);
+        const plan = steps.find((step) => step.id === entry.id);
+        const ended = Boolean(run) && !runActive(run);
         return (
             <>
+                {ran && ran.state === 'asking' && running && plan && <CheckpointAnswer entry={plan} run={run} onAnswer={answerStep} />}
                 {ran && (
                     <Card layout="flex-column" padding="sm" gap="xs" borderStrength="soft" width="100%">
                         <StepResult step={ran} title={showRun ? `Run ${run.number}` : `Last run (${run.number})`} />
                     </Card>
                 )}
+                {ran && <StepExtras ran={ran} pickers={pickers} />}
+                {ran && ended && ran.acts !== 'checkpoint' && ran.acts !== 'manager' && (
+                    <Card layout="flex-column" padding="sm" gap="xs" borderStrength="soft" width="100%">
+                        <ReplayBox pickers={pickers} onReplay={(pick) => replayStep(ran.id, pick)} />
+                        <Button size="xs" onClick={() => start({ from: run.id, at: ran.id })}><Icon name="FiSkipForward" size="xs" />Run again from here</Button>
+                    </Card>
+                )}
+                {ran && ended && (ran.acts === 'checkpoint' || ran.acts === 'manager') && (
+                    <Button size="xs" onClick={() => start({ from: run.id, at: ran.id })}><Icon name="FiSkipForward" size="xs" />Run again from here</Button>
+                )}
             </>
         );
     };
 
+    const answerStep = async (stepId, body) => {
+        try {
+            const result = await arenaService.answer(run.id, stepId, body);
+            if (result?.run) replaceRun(result.run);
+        } catch (error) {
+            notifyError(describeError(error, 'Your answer could not be sent.'));
+        }
+    };
+    const replayStep = async (stepId, pick) => {
+        try {
+            await arenaService.replay(run.id, stepId, pick);
+            info('Running the step again. The result appears beside the original.');
+        } catch (error) {
+            notifyError(describeError(error, 'The step could not be run again.'));
+        }
+    };
+    const undoChange = async (runId, n) => {
+        try {
+            const result = await arenaService.undo(runId, n);
+            if (result?.run) replaceRun(result.run);
+        } catch (error) {
+            notifyError(describeError(error, 'The change could not be undone.'));
+        }
+    };
+
     const replaceRun = (next) => setRuns((current) => (current.some((entry) => entry.id === next.id) ? current.map((entry) => (entry.id === next.id ? next : entry)) : [next, ...current]));
 
-    const start = async () => {
+    const start = async (body = {}) => {
         const id = project.id;
         try {
             await flush();
-            const result = await arenaService.start(id);
+            const result = await arenaService.start(id, body);
             setServerProblems({});
             replaceRun(result.run);
             setProjects((current) => current.map((entry) => (entry.id === id ? { ...entry, running: result.run.status } : entry)));
@@ -1123,6 +1480,23 @@ ${ask}` }, {
         } catch (error) {
             notifyError(describeError(error, 'The project could not be created.'));
         }
+    };
+
+    const fromTemplate = async (template) => {
+        try {
+            await flush();
+            const made = (await arenaService.create({ from: template })).project;
+            setProjects((current) => [made, ...current]);
+            setOpenId(made.id);
+            setParams({ project: made.id }, { replace: true });
+        } catch (error) {
+            notifyError(describeError(error, 'The project could not be made from that template.'));
+        }
+    };
+
+    const keepTemplate = (template) => {
+        update(project.id, { template }, true);
+        success(template ? 'This project is kept as a template.' : 'This project is no longer a template.');
     };
 
     const remove = async () => {
@@ -1186,15 +1560,24 @@ ${ask}` }, {
                     stepFields={stepFields}
                     stepPanel={stepPanel}
                     connectorFields={CONNECTOR_FIELDS}
+                    groupFields={GROUP_FIELDS(pickers.devices)}
                 >
                     <FlowPanel position="top-center">
                         <Card layout="flex" align="center" gap="xs" padding="xs" shadow radius="md" maxWidth="calc(100vw - 96px)">
-                            <Button size="xs" flat genieTrigger="click" genie={genie('300px', <ProjectMenu project={project} projects={projects} running={running} onOpen={openProject} onRename={(name) => update(project.id, { name })} onDelete={remove} />)} title="Rename, switch or delete projects">
+                            <Button size="xs" flat genieTrigger="click" genie={genie('300px', <ProjectMenu project={project} projects={projects} running={running} onOpen={openProject} onRename={(name) => update(project.id, { name })} onDelete={remove} onTemplate={keepTemplate} onFromTemplate={fromTemplate} />)} title="Rename, switch or delete projects">
                                 <Icon name="FiGitMerge" size="xs" />{project.name}<Icon name="FiChevronDown" size="xs" />
                             </Button>
                             <Badge size="xxs" color={status?.color || 'default'}>{showRun ? `Run ${run.number}: ` : ''}{status?.label}</Badge>
-                            {planning && (
-                                <Button size="xs" color="primary" disabled={workerCount === 0 || problemCount > 0} title={workerCount === 0 ? 'Add a worker step first, or ask the manager to plan' : problemCount > 0 ? `Fix the steps marked in red first. ${firstProblems}` : 'Run the plan'} onClick={start}>
+                            {showRun && (run.from || run.minutes) && (
+                                <Typography size="xxs" color="muted">{[run.from && fromText(run, runs), run.minutes && `${run.minutes} min limit`].filter(Boolean).join(' · ')}</Typography>
+                            )}
+                            {planning && (workerCount === 0 || problemCount > 0) && (
+                                <Button size="xs" color="primary" disabled title={workerCount === 0 ? 'Add a worker step first, or ask the manager to plan' : `Fix the steps marked in red first. ${firstProblems}`}>
+                                    <Icon name="FiPlay" size="xs" />Start
+                                </Button>
+                            )}
+                            {planning && workerCount > 0 && problemCount === 0 && (
+                                <Button size="xs" color="primary" title="See how long it will take, then run the plan" genieTrigger="click" genie={genieOf('320px', <StartPanel projectId={project.id} prepare={flush} onStart={start} />)}>
                                     <Icon name="FiPlay" size="xs" />Start
                                 </Button>
                             )}
@@ -1224,7 +1607,7 @@ ${ask}` }, {
                                     <Icon name="FiFileText" size="xs" />Answer
                                 </Button>
                             )}
-                            <Button size="xs" flat genieTrigger="click" genie={genie('420px', <RunsView runs={runs} />)} title="Every run of this project">
+                            <Button size="xs" flat genieTrigger="click" genie={genie('420px', <RunsView runs={runs} onUndo={undoChange} />)} title="Every run of this project">
                                 <Icon name="FiClock" size="xs" />Runs{runs.length ? ` (${runs.length})` : ''}
                             </Button>
                             <Button size="xs" flat onClick={create} title="New project"><Icon name="FiPlus" size="xs" /></Button>
@@ -1257,6 +1640,7 @@ ${ask}` }, {
                         running={running}
                         steps={steps}
                         onNote={addNote}
+                        username={user?.username}
                     />
                 </Pop>
             )}

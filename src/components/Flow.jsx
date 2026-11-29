@@ -250,6 +250,8 @@ const ResizeFrame = ({ visible, minWidth, minHeight }) => (visible ? (
 const FLOW_DETAIL_KEY = /^[a-z_][\w-]*$/;
 const FLOW_DROPPED_KEY = /^(style|class|classname|on(click|dblclick|load|error|focus|blur|change|submit|input|mouse\w+|key\w+|pointer\w+|touch\w+))$/;
 const FLOW_EDGE_KEYS = ['id', 'source', 'target', 'label', 'color', 'type', 'animated', 'dashed', 'arrow', 'start', 'width', 'from', 'to', 'at', 'bend', 'corner', 'labelsize', 'labelbg'];
+const FLOW_GROUP_KEYS = ['id', 'label', 'color', 'x', 'y', 'width', 'height', 'locked', 'collapsible', 'collapsed'];
+const groupDetailsOf = (props) => Object.fromEntries(Object.entries(props).filter(([key]) => !FLOW_GROUP_KEYS.includes(key) && FLOW_DETAIL_KEY.test(key) && !FLOW_DROPPED_KEY.test(key)));
 const edgeDetailsOf = (props) => Object.fromEntries(Object.entries(props).filter(([key]) => !FLOW_EDGE_KEYS.includes(key) && FLOW_DETAIL_KEY.test(key) && !FLOW_DROPPED_KEY.test(key)));
 
 const unescapeFlow = (value) => String(value)
@@ -635,7 +637,8 @@ export const parseFlow = (text) => {
       color: resolveColorToken(props.color, 'neutral'),
       ...(props.locked === 'true' ? { locked: true } : {}),
       ...(props.collapsible === 'true' || props.collapsed === 'true' ? { collapsible: true } : {}),
-      ...(props.collapsed === 'true' ? { collapsed: true } : {})
+      ...(props.collapsed === 'true' ? { collapsed: true } : {}),
+      ...(Object.keys(groupDetailsOf(props)).length > 0 ? { details: groupDetailsOf(props) } : {})
     },
     style: { width: flowNumber(props.width) ?? 300, height: flowNumber(props.height) ?? 200 }
   }));
@@ -734,7 +737,8 @@ export const writeFlow = (nodes = [], edges = [], { positions = true } = {}) => 
       ['color', color === 'neutral' ? null : color],
       ['x', Math.round(node.position?.x ?? 0)], ['y', Math.round(node.position?.y ?? 0)],
       ['width', flowNumber(node.width ?? node.style?.width) ?? 300], ['height', flowNumber(node.height ?? node.style?.height) ?? 200],
-      ['locked', node.data?.locked ? 'true' : null], ['collapsible', node.data?.collapsible ? 'true' : null], ['collapsed', node.data?.collapsed ? 'true' : null]
+      ['locked', node.data?.locked ? 'true' : null], ['collapsible', node.data?.collapsible ? 'true' : null], ['collapsed', node.data?.collapsed ? 'true' : null],
+      ...Object.entries(node.data?.details || {}).filter(([key]) => !FLOW_GROUP_KEYS.includes(key) && FLOW_DETAIL_KEY.test(key))
     ]));
   }
   for (const node of nodes) {
@@ -1220,6 +1224,9 @@ const FlowCanvas = forwardRef(({
   // Settings a connector carries, shown first in its editor and kept in its details in the flow text, as fields like
   // stepFields' (text, select, number or switch), or a function (details, edge) => fields.
   connectorFields = null,
+  // Settings a group carries, shown first in its editor and kept in its details in the flow text, like connectorFields;
+  // or a function (details, group) => fields.
+  groupFields = null,
   // How steps look right now, drawn over them and never written into the flow text or its history:
   // { [id]: { color, details, moving } }, where moving animates the connectors arriving at that step.
   stepLooks = null,
@@ -1566,6 +1573,7 @@ const FlowCanvas = forwardRef(({
       height: node.type === 'group' ? Math.round(node.height ?? node.style?.height ?? node.measured?.height ?? 200) : Math.round(node.height || 0),
       locked: Boolean(node.data?.locked),
       collapsible: Boolean(node.data?.collapsible),
+      details: { ...(node.data?.details || {}) },
       parentId: node.parentId ?? '',
       extent: node.extent ?? ''
     });
@@ -1651,7 +1659,8 @@ const FlowCanvas = forwardRef(({
             textAlign,
             locked: nodeEditor.locked ? true : undefined,
             collapsible: nodeType === 'group' && nodeEditor.collapsible ? true : undefined,
-            collapsed: nodeType === 'group' && nodeEditor.collapsible && n.data?.collapsed ? true : undefined
+            collapsed: nodeType === 'group' && nodeEditor.collapsible && n.data?.collapsed ? true : undefined,
+            ...(nodeType === 'group' && nodeEditor.details ? { details: Object.keys(nodeEditor.details).length > 0 ? nodeEditor.details : undefined } : {})
           },
           ...(groupStyle ? { style: groupStyle } : {}),
           ...(isGroup ? { width: groupStyle.width, height: groupStyle.height } : {}),
@@ -2283,17 +2292,30 @@ const FlowCanvas = forwardRef(({
 
       {/* Step and group editor */}
       <Genie visible={Boolean(nodeEditor)} triggerRef={anchorRef} onClose={() => setNodeEditor(null)} variant="menu" animation="scale" layout="flex-column" padding="sm" width="300px">
-        {nodeEditor && (
+        {nodeEditor && (() => {
+          const group = nodes.find((one) => one.id === nodeEditor.nodeId);
+          const own = nodeEditor.nodeType !== 'group' || !groupFields ? [] : (typeof groupFields === 'function' ? groupFields(nodeEditor.details || {}, group) : groupFields) || [];
+          const ownKeys = new Set(own.map((field) => field.key));
+          const ownValues = Object.fromEntries(own.map((field) => [field.key, field.type === 'switch' ? nodeEditor.details?.[field.key] === 'true' : nodeEditor.details?.[field.key] ?? '']));
+          return (
           <FlowForm
             title={nodeEditor.nodeType === 'group' ? 'Group' : 'Step'}
-            values={nodeEditor}
+            values={{ ...nodeEditor, ...ownValues }}
             onChange={(key, value) => {
-              const next = { ...nodeEditor, [key]: value, ...(key === 'parentId' ? { extent: value ? 'parent' : '' } : {}) };
+              let next;
+              if (ownKeys.has(key)) {
+                const details = { ...(nodeEditor.details || {}) };
+                const text = value === true ? 'true' : value === false || value === null || value === undefined ? '' : String(value);
+                if (text) details[key] = text;
+                else delete details[key];
+                next = { ...nodeEditor, details };
+              } else next = { ...nodeEditor, [key]: value, ...(key === 'parentId' ? { extent: value ? 'parent' : '' } : {}) };
               setNodeEditor(next);
               applyNode(next);
             }}
             onDone={() => setNodeEditor(null)}
             fields={nodeEditor.nodeType === 'group' ? [
+              ...own,
               { key: 'label', label: 'Label', type: 'text', wide: true },
               { key: 'color', label: 'Colour', type: 'select', options: COLOR_OPTIONS },
               { key: 'nodeType', label: 'Kind', type: 'select', options: flowChoices('kind') },
@@ -2322,7 +2344,8 @@ const FlowCanvas = forwardRef(({
               { key: 'locked', label: 'Locked', type: 'switch' }
             ]}
           />
-        )}
+          );
+        })()}
       </Genie>
 
       {/* Arrange menu */}

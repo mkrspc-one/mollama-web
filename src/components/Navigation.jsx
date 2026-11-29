@@ -8,6 +8,7 @@ import { NotificationsMenu } from './AppNotifications';
 import { Badge, Button, ButtonGroup, CircularProgress, Container, Divider, FloatingActionButton, Icon, Page, ProgressBar, Switch, Typography } from './Components';
 import { useGuide, useActivity } from '../client/ai.client';
 import { billingService } from '../client/billing.client.js';
+import { arenaService } from '../client/ai.client';
 
 // What is running, said with the colour that matches its state: starting and running use the tertiary colour, a wait is amber, a failure is red and a finished job is green.
 const REPLY_STATES = {
@@ -117,6 +118,16 @@ export const Navigation = ({
         return () => { current = false; };
     }, [user]);
 
+    const [arenaRunning, setArenaRunning] = useState(0);
+    useEffect(() => {
+        if (!user) { setArenaRunning(0); return undefined; }
+        let current = true;
+        const read = () => arenaService.projects().then((result) => current && setArenaRunning((result.projects || []).filter((entry) => entry.running).length)).catch(() => {});
+        read();
+        window.addEventListener('mollama-arena-run', read);
+        return () => { current = false; window.removeEventListener('mollama-arena-run', read); };
+    }, [user]);
+
     // Navigation menu items based on authentication and roles
     const getNavigationItems = () => {
         const items = [];
@@ -155,6 +166,7 @@ export const Navigation = ({
                 label: 'Arena',
                 icon: 'FiGitMerge',
                 path: '/arena',
+                badge: arenaRunning > 0 ? String(arenaRunning) : null,
                 roles: ['USER', 'CREATOR', 'SUPER_CREATOR', 'ADMIN', 'OWNER'],
                 requireAuth: true
             });
