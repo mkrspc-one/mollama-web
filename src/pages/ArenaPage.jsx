@@ -153,7 +153,8 @@ const usePickers = () => {
         const acts = actsOf(role);
         const free = available.filter((entry) => !entry.online);
         const others = free.filter((entry) => !avoid.includes(entry.model.name));
-        const all = others.length ? others : free;
+        const rank = (entry) => ({ gpu: 0, mixed: 1, cpu: 2, too_large: 4 })[entry.model.fit?.verdict] ?? 3;
+        const all = [...(others.length ? others : free)].sort((a, b) => rank(a) - rank(b));
         if (!all.length) return { device: freeDevice, model: '' };
         const canTools = all.filter((entry) => (entry.model.capabilities || []).includes('tools') || !(entry.model.capabilities || []).length);
         const pick = ['coder', 'code-reviewer', 'tester'].includes(role) ? all.find((entry) => /cod/i.test(entry.model.name)) || canTools[0]
@@ -275,7 +276,6 @@ const checkPlan = (steps, pickers) => {
     const problems = {};
     const add = (id, text) => { (problems[id] = problems[id] || []).push(text); };
     const ids = new Set(steps.map((step) => step.id));
-    const managers = steps.filter((step) => step.acts === 'manager');
     for (const step of steps) {
         const device = pickers.deviceOf(step.device);
         const model = pickers.modelOf(step.device, step.model);
@@ -290,10 +290,9 @@ const checkPlan = (steps, pickers) => {
         if (step.acts !== 'checkpoint' && model && !usesTools(model) && step.tools.length > 0) add(step.id, `${model.displayName || model.name} cannot use tools.`);
         if (step.skills.length > MAX_SKILLS) add(step.id, `At most ${MAX_SKILLS} skills a step.`);
         if (step.acts === 'reviewer' && !step.after.some((id) => steps.find((other) => other.id === id)?.acts === 'worker')) add(step.id, 'A reviewer needs a worker step connected into it.');
-        if (step.acts === 'manager' && step.after.some((id) => steps.find((other) => other.id === id)?.acts !== 'manager')) add(step.id, 'A manager waits only on another manager.');
         if (step.after.includes(step.id)) add(step.id, 'This step waits on itself.');
     }
-    if (managers.length === 0) steps.filter((step) => step.acts === 'worker').forEach((step) => add(step.id, 'Add a manager step to review the work.'));
+    if (!steps.some((step) => step.acts === 'worker')) problems.plan = ['Add a step that does the work.'];
     const state = {};
     const visit = (id, path) => {
         if (state[id] === 'done') return;
@@ -352,7 +351,7 @@ To draw or change the plan, write the whole plan as one block:
   <Node id="research" label="**Find good sources**&#10;&#10;What the step must hand over, what it is given, the standard." role="researcher" device="DEVICE ID" model="MODEL NAME" tools="TOOL ID" skills="SKILL ID OR NAME" x="0" y="0" />
   <Edge source="research" target="write" />
 </Flow>
-An Edge means the target waits for the source and is given its result. Keep the ids of steps already there. Lay steps out left to right, about 340 apart across and 220 down. Every plan has at least one manager step (role="manager"): the top one waits on nothing and writes the final answer, a manager may lead a branch under another manager, and each step is reviewed by the nearest manager connected before it, or by a reviewer step connected after it. Give each step the best model for it from the list: one that can use tools for lookups, files or programs; a coding model for code; the most context for long material; images for pictures; a thinking or large model for judgement; a small local model for plain drafting; a different model from the step it checks for a reviewer; the most reliable for the manager. Use only the person's own free models (their computers and pools): never put a paid online model in a plan, even when it would be better; the person may move a step to one themselves, and then say what it will cost. Spread steps that run at the same time across computers, and avoid models that are too large or offline. At most eight skills a step. A step may carry files: files="PATH,PATH" lists FilesystemOne paths the step's model reads; keep the files the person attached to a step, and give a step the files it needs.
+An Edge means the target waits for the source and is given its result. Keep the ids of steps already there. Lay steps out left to right, about 340 apart across and 220 down. The master (you) reviews every step's result while the plan runs and writes the final answer, so a plan needs no manager step. A reviewer step connected right after a step reviews it instead; a group may have its own manager step (role="manager" inside the group), a mini master that reviews the group's steps before anything leaves it. Give each step the best model for it from the list: one that can use tools for lookups, files or programs; a coding model for code; the most context for long material; images for pictures; a thinking or large model for judgement; a small local model for plain drafting; a different model from the step it checks for a reviewer; the most reliable for a group's manager. Use only the person's own free models (their computers and pools): never put a paid online model in a plan, even when it would be better; the person may move a step to one themselves, and then say what it will cost. Spread steps that run at the same time across computers, and avoid models that are too large or offline. At most eight skills a step. A step may carry files: files="PATH,PATH" lists FilesystemOne paths the step's model reads; keep the files the person attached to a step, and give a step the files it needs.
 
 Reply like a chat: a few short lines saying what you drew and why each step has its model. When the person changed the plan, say plainly whether each change is a good idea and why, and redraw only when they ask or a change breaks the plan. Ask at most two questions when the outcome is unclear.
 
@@ -476,7 +475,7 @@ const Line = ({ entry }) => {
                 <Typography size="xxs" weight="semibold" color={look[1] === 'text' ? 'default' : look[1]}>{look[2]}</Typography>
                 <Typography size="xxs" color="muted">{entry.who}</Typography>
             </Container>
-            <Typography as="p" size="xxs" margin="none">{entry.text}</Typography>
+            <Typography as="div" size="xxs"><Markdown text={entry.text} /></Typography>
         </Container>
     );
 };
@@ -486,7 +485,7 @@ const StepResult = ({ step, title }) => (
         <Container layout="flex" gap="xs" align="center" padding="none">
             {title && <Typography size="xxs" weight="semibold">{title}</Typography>}
             <Badge size="xxs" color={lookOf(step).color}>{lookOf(step).label}</Badge>
-            {step.tries > 0 && <Typography size="xxs" color="muted">Sent back {step.tries} {step.tries === 1 ? 'time' : 'times'}</Typography>}
+            {sentBackOf(step) > 0 && <Typography size="xxs" color="muted">Sent back {sentBackOf(step)} {sentBackOf(step) === 1 ? 'time' : 'times'}</Typography>}
         </Container>
         {step.message && <Typography as="p" size="xxs" color={step.state === 'failed' ? 'error' : 'muted'} margin="none">{step.message}</Typography>}
         {(step.log || []).length === 0 && !step.message && <Typography size="xxs" color="muted">Nothing written yet.</Typography>}
@@ -504,6 +503,8 @@ const fromText = (run, runs) => {
 };
 
 // What Start shows first: the estimate, and an optional time limit for the run.
+let firstProject = null;
+const sentBackOf = (step) => (step.log || []).filter((entry) => entry.kind === 'review').length;
 const StartPanel = ({ projectId, prepare, onStart }) => {
     const [estimate, setEstimate] = useState(null);
     const [failed, setFailed] = useState(false);
@@ -640,7 +641,7 @@ const StepExtras = ({ ran, pickers }) => {
                                     <Badge size="xxs" color={replay.state === 'done' ? 'success' : replay.state === 'failed' ? 'error' : 'tertiary'}>{replay.state === 'done' ? 'Done' : replay.state === 'failed' ? 'Failed' : 'Working'}</Badge>
                                 </Container>
                                 <Typography size="xxs" color="muted">{pickers.deviceOf(replay.device)?.name || ''}</Typography>
-                                {replay.result && <Typography as="p" size="xxs" margin="none">{replay.result}</Typography>}
+                                {replay.result && <Typography as="div" size="xxs"><Markdown text={replay.result} /></Typography>}
                             </Card>
                         ))}
                     </Container>
@@ -866,7 +867,7 @@ const Trace = ({ run }) => {
     return (
         <Container layout="flex-column" gap="xs" padding="none" width="100%">
             <Button size="xxs" flat align="start" onClick={() => setOpen((now) => !now)}>
-                <Icon name={open ? 'FiChevronDown' : 'FiChevronRight'} size="xs" />{raw.turns ?? entries.length} turns · {Math.round(seconds)} s · {raw.swaps ?? raw.modelSwaps ?? 0} model swaps
+                <Icon name={open ? 'FiChevronDown' : 'FiChevronRight'} size="xs" />{raw.turns ?? entries.length} turns · {Math.round(seconds)} s · {raw.swaps ?? raw.modelSwaps ?? entries.filter((entry, at) => at > 0 && entry.model && entry.model !== entries[at - 1].model).length} model swaps
             </Button>
             {open && (
                 <Container layout="flex-column" gap="none" padding="none" width="100%" maxHeight="30vh" overflow="auto">
@@ -1009,6 +1010,7 @@ const ArenaPage = () => {
     const [live, setLive] = useState({ text: '', note: '' });
     const [memoryOpen, setMemoryOpen] = useState(false);
     const [masterOpen, setMasterOpen] = useState(false);
+    const [startOpen, setStartOpen] = useState(false);
     const flow = useRef(null);
     const notify = useRef(notifyError);
     notify.current = notifyError;
@@ -1073,7 +1075,10 @@ const ArenaPage = () => {
                         all = (await arenaService.projects()).projects;
                     }
                 }
-                if (all.length === 0) all = [(await arenaService.create({ name: 'New project' })).project];
+                if (all.length === 0) {
+                    firstProject ||= arenaService.create({ name: 'New project' }).then((result) => result.project).finally(() => setTimeout(() => { firstProject = null; }, 5000));
+                    all = [await firstProject];
+                }
                 if (!current) return;
                 const wanted = params.get('project');
                 setProjects(all);
@@ -1155,7 +1160,7 @@ const ArenaPage = () => {
             return Object.fromEntries(run.steps.map((step) => [step.id, {
                 color: lookOf(step).canvas,
                 moving: ACTIVE.has(step.state),
-                details: { state: `${lookOf(step).label}${step.tries ? `, sent back ${step.tries} ${step.tries === 1 ? 'time' : 'times'}` : ''}` }
+                details: { state: `${lookOf(step).label}${sentBackOf(step) ? `, sent back ${sentBackOf(step)} ${sentBackOf(step) === 1 ? 'time' : 'times'}` : ''}` }
             }]));
         }
         // While planning a step keeps the colour the person gave it; what it still needs is a line on the step.
@@ -1577,9 +1582,9 @@ ${ask}` }, {
                                 </Button>
                             )}
                             {planning && workerCount > 0 && problemCount === 0 && (
-                                <Button size="xs" color="primary" title="See how long it will take, then run the plan" genieTrigger="click" genie={genieOf('320px', <StartPanel projectId={project.id} prepare={flush} onStart={start} />)}>
-                                    <Icon name="FiPlay" size="xs" />Start
-                                </Button>
+                                <Pop label="Start" icon="FiPlay" size="xs" color="primary" title="See how long it will take, then run the plan" width="320px" open={startOpen} onOpen={() => setStartOpen(true)} onClose={() => setStartOpen(false)}>
+                                    <StartPanel projectId={project.id} prepare={flush} onStart={(body) => { setStartOpen(false); start(body); }} />
+                                </Pop>
                             )}
                             {running && (
                                 <Button size="xs" color={run.status === 'stopping' ? 'error' : 'warning'} onClick={stop} disabled={run.status === 'answering'}>
@@ -1596,7 +1601,7 @@ ${ask}` }, {
                                 <Button size="xs" flat genieTrigger="click" genie={genie('380px', (
                                     <Container layout="flex-column" gap="sm" padding="none" width="100%">
                                         <Typography size="xs" weight="semibold">Final answer, run {run.number}</Typography>
-                                        {run.final && <Typography as="p" size="xxs" margin="none">{run.final}</Typography>}
+                                        {run.final && <Typography as="div" size="xxs"><Markdown text={run.final} /></Typography>}
                                         {run.message && <Typography as="p" size="xxs" color="muted" margin="none">{run.message}</Typography>}
                                         <ButtonGroup size="xs" spaced selectable={false} justify="start">
                                             <Button size="xs" flat disabled={!run.final} onClick={() => copyAnswer(run.final)}><Icon name="FiCopy" size="xs" />Copy</Button>
