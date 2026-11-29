@@ -1,6 +1,7 @@
 import React, { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Page, Container, Card, Typography, Button, ButtonGroup, Badge, Icon, Input, Switch, Divider, ProgressBar, CircularProgress, Pagination, Data } from '@components/Components';
+import { Page, Container, Card, Typography, Button, ButtonGroup, Badge, Icon, Input, Switch, Divider, ProgressBar, CircularProgress, Pagination, Data, Select } from '@components/Components';
 import { useNotification } from '@contexts/NotificationContext';
+import { HairlineFigure } from './DevicesPage';
 import { chatService, deviceService, modelService, providerService, trainingService, describeError, useGuide, onReturn } from '../client/ai.client';
 
 const MEMORY_EVERY_MS = 4000;
@@ -280,10 +281,245 @@ export const MemoryManager = ({ only = null }) => {
     );
 };
 
+// Training Lab (a prototype for Stage 7C): what a model is made of and how training changes it, drawn as Hairline
+// figures from public/training/. Model shapes were read from each model's own file with Ollama on 2026-11-29; the
+// finished Lab reads them live. Figures marked as an example show no measured result.
+const LAB_MODELS = [
+    { model: 'qwen3:8b', params: 8190735360, blocks: 36, width: 4096, ffn: 12288, heads: 32, kv: 8, vocab: 151936, ctx: 40960 },
+    { model: 'llama3.1:8b', params: 8030261312, blocks: 32, width: 4096, ffn: 14336, heads: 32, kv: 8, ctx: 131072 },
+    { model: 'granite3.3:8b', params: 8170864640, blocks: 40, width: 4096, ffn: 12800, heads: 32, kv: 8, ctx: 131072 },
+    { model: 'qwen3.5:4b', params: 4205751296, blocks: 32, width: 2560, ffn: 9216, heads: 16, kv: 4, ctx: 262144 },
+    { model: 'llama3.2:3b', params: 3212749888, blocks: 28, width: 3072, ffn: 8192, heads: 24, kv: 8, ctx: 131072 },
+    { model: 'gemma3:12b', params: 11765792256, blocks: 48, width: 3840, ffn: 15360, heads: 16, kv: 8, ctx: 131072 },
+    { model: 'mistral-nemo:12b', params: 12247782400, blocks: 40, width: 5120, ffn: 14336, heads: 32, kv: 8, ctx: 1024000 },
+    { model: 'qwen3:14b', params: 14768307200, blocks: 40, width: 5120, ffn: 17408, heads: 40, kv: 8, ctx: 40960 },
+    { model: 'phi4:14b', params: 14659507200, blocks: 40, width: 5120, ffn: 17920, heads: 40, kv: 10, ctx: 16384 },
+    { model: 'gpt-oss:20b', params: 20914757184, blocks: 24, width: 2880, ffn: 2880, heads: 64, kv: 8, ctx: 131072, experts: 32, used: 4 },
+    { model: 'mistral-small:24b', params: 23572403200, blocks: 40, width: 5120, ffn: 32768, heads: 32, kv: 8, ctx: 32768 },
+    { model: 'qwen3.5:27b', params: 26895998464, blocks: 64, width: 5120, ffn: 17408, heads: 24, kv: 4, ctx: 262144 },
+    { model: 'deepseek-r1:32b', params: 32763876352, blocks: 64, width: 5120, ffn: 27648, heads: 40, kv: 8, ctx: 131072 }
+];
+const LAB_PARTS = [
+    { id: 'inside', label: 'Inside the model', icon: 'FiLayers' },
+    { id: 'teach', label: 'Teach it', icon: 'FiBookOpen' },
+    { id: 'parts', label: 'Change its parts', icon: 'FiTool' },
+    { id: 'scratch', label: 'Build one from scratch', icon: 'FiBox' },
+    { id: 'soup', label: 'What it can and cannot do', icon: 'FiList' }
+];
+const LAB_READER = { chapters: 12, perChapter: 150, rejected: 23, pagesPerChapter: 30 };
+const LAB_EXAM = { tests: [
+    { name: 'Your book', before: 45, after: 78, of: 40 }, { name: 'What it knew', before: 100, after: 93, of: 15 },
+    { name: 'IFEval', before: 75, after: 74, bench: true }, { name: 'BFCL', before: 90, after: 90, bench: true },
+    { name: 'MMLU-Pro', before: 67, after: 64, bench: true }, { name: 'GSM8K', before: 93, after: 93, bench: true }
+] };
+const LAB_SCRATCH = {
+    steps: 10000, loss: [9.0, 6.2, 4.8, 4.0, 3.5, 3.2, 3.0, 2.85, 2.75, 2.68, 2.63],
+    writes: [{ step: 0, text: 'random letters and broken word pieces' }, { step: 500, text: 'common words in a jumble' }, { step: 2000, text: 'short phrases that almost make sense' }, { step: 10000, text: 'simple sentences that tell a little story' }],
+    sizes: [{ name: 'Very small', blocks: 6, width: 384, params: 10000000 }, { name: 'Small', blocks: 8, width: 512, params: 30000000 }, { name: 'Medium', blocks: 12, width: 768, params: 85000000 }],
+    compare: { model: 'qwen3:8b', params: 8190735360 }
+};
+const LAB_TEACH = [
+    { id: 'habits', title: 'Habits', icon: 'FiSmile', text: 'How to behave and what shape to answer in. You give questions with the answers you want.', good: 'Tone, format, house style, using tools. Fast, and what the model knew stays whole.' },
+    { id: 'facts', title: 'Facts', icon: 'FiDatabase', text: 'Things to know, as questions and answers, with a bigger adapter so more sticks.', good: 'A small set of facts it must answer without looking them up. May cost a little of what it knew.' },
+    { id: 'book', title: 'Read a book', icon: 'FiBookOpen', text: 'Give it a whole book or folder. A helper model turns each chapter into lessons you can read and change before training.', good: 'The language and main ideas of a subject. For exact look-ups, file search is better and free.' }
+];
+const LAB_HELPER = [
+    ['Reader', 'Cuts the book into chapters and writes lessons from each: questions, explanations, worked examples.'],
+    ['Checker', 'Checks every lesson against the page it came from and flags any the page does not support.'],
+    ['Examiner', 'Writes test questions kept out of the lessons, and grades the model before and after training.'],
+    ['Explainer', 'Says in plain words what the training changed and why.']
+];
+const LAB_CAN = [
+    { title: 'Ready in Soup, our training engine', icon: 'FiCheck', color: 'success', rows: [
+        'Lessons in any common form, and plain text such as a whole book (its pretrain template)',
+        'Turning documents into lessons with another model (synthetic generation)',
+        'Adapters: LoRA and its relatives (DoRA, rsLoRA, PiSSA and more), merged into the model or kept apart',
+        'Adding new blocks that alone learn (LLaMA Pro)',
+        'Reading more at once (YaRN, LongLoRA)',
+        'Teaching tool use (its tool-calling template)',
+        'Teaching from preferences: better and worse answers (DPO, ORPO, KTO and more)',
+        'A smaller model learning from a bigger one (distillation)',
+        'Benchmarks, before-and-after checks and probes that look inside after training',
+        'Export to one file Ollama runs (GGUF), as Mollama does today'
+    ] },
+    { title: 'Mollama would build', icon: 'FiTool', color: 'primary', rows: [
+        'Reading each model\'s parts live from its file, for the tower',
+        'The helper model: reader, checker, examiner and explainer, using the Arena\'s worker and reviewer',
+        'Watching it think: each block\'s guess at the next word, run on the person\'s own computer',
+        'Adapter shelf: keep several, switch them on and off, save a mix as a new model',
+        'The exam: 6B\'s benchmarks before and after every training'
+    ] },
+    { title: 'To research', icon: 'FiSearch', color: 'warning', rows: [
+        'Mixing two models of one family into one (merging): not in Soup, needs another tool',
+        'How much a book read as plain text really teaches, against lessons made from it',
+        'Reading more at once on an 8 GB card: memory may only allow small models',
+        'Showing attention, which words each part looks at, in a way people can read',
+        'Training on a Mac (Soup supports Apple Silicon; Mollama trains only on Windows and Linux with NVIDIA today)'
+    ] },
+    { title: 'Out of reach', icon: 'FiX', color: 'error', rows: [
+        'A useful assistant from scratch: an 8B model took its maker over a million graphics-card hours',
+        'Reading what a part knows as words: its numbers only show their meaning through what the model does',
+        'Giving a model a new skill by swapping parts: skills come from training on examples',
+        'Training the largest models (70B and up) on a home computer'
+    ] }
+];
+const labCount = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} B` : n >= 1e6 ? `${(n / 1e6).toFixed(0)} M` : n.toLocaleString());
+
+const LabRows = ({ rows, icon, color }) => (
+    <Container layout="flex-column" gap="xs" padding="none" width="100%">
+        {rows.map((row) => (
+            <Container key={row} layout="flex" align="baseline" gap="sm" padding="none" width="100%" wrap={false}>
+                <Icon name={icon} size="xs" color={color} />
+                <Typography size="sm">{row}</Typography>
+            </Container>
+        ))}
+    </Container>
+);
+
+const LabTab = ({ installed }) => {
+    const [part, setPart] = useState('inside');
+    const [modelName, setModelName] = useState('qwen3:8b');
+    const [helper, setHelper] = useState('');
+    const shape = LAB_MODELS.find((one) => one.model === modelName) || LAB_MODELS[0];
+    const helpers = useMemo(() => [
+        ...(installed?.models || []).map((one) => `${one.name} on this computer`),
+        'Cloud (uses credit)',
+        'A rented card (uses credit)'
+    ], [installed]);
+    const chosenHelper = helper || helpers[0];
+    const modelPicker = (
+        <Select size="sm" label="Model" value={modelName} onChange={(value) => setModelName(String(value))} width="260px"
+            options={LAB_MODELS.map((one) => ({ value: one.model, label: `${one.model} · ${labCount(one.params)}` }))} />
+    );
+    return (
+        <Container layout="flex-column" gap="xl" padding="none" width="100%" minWidth="0">
+            <Card layout="flex" align="center" justify="between" gap="md" padding="md" width="100%">
+                <Container layout="flex-column" gap="xs" padding="none" minWidth="0">
+                    <Container layout="flex" align="center" gap="sm" padding="none"><Typography size="md" weight="semibold">Training Lab</Typography><Badge size="xs" color="warning">Prototype</Badge></Container>
+                    <Typography size="xs" color="muted">Take a model apart, teach it, change its parts, build a tiny one. Nothing here trains yet: it shows how the finished Lab would work.</Typography>
+                </Container>
+            </Card>
+            <ButtonGroup size="sm" justify="start" selectable={false} wrap>
+                {LAB_PARTS.map((one) => (
+                    <Button key={one.id} size="sm" selected={part === one.id} onClick={() => setPart(one.id)}><Icon name={one.icon} size="xs" />{one.label}</Button>
+                ))}
+            </ButtonGroup>
+
+            {part === 'inside' && (
+                <Container layout="grid" columns={2} gap="xl" padding="none" width="100%">
+                    <Container layout="flex-column" gap="md" padding="none" minWidth="0">
+                        {modelPicker}
+                        <Typography size="sm">Every model you run is a stack of the same block repeated. Words come in at the bottom as numbers from the word table, rise through every block, and the top layer turns them back into a guess at the next word.</Typography>
+                        <Container layout="grid" columns={2} gap="sm" padding="none" width="100%">
+                            <Stat label="Blocks" value={shape.blocks} note="each the same shape" />
+                            <Stat label="Parameters" value={labCount(shape.params)} />
+                            <Stat label="Numbers per word" value={shape.width.toLocaleString()} />
+                            <Stat label="Reads at once" value={`${shape.ctx.toLocaleString()} tokens`} />
+                        </Container>
+                        <Typography size="sm"><b>Attention</b> looks back over the words so far and picks the ones that matter. <b>Feed-forward</b>, the wider chamber, is where most of what the model knows is kept. Point at a block to open it.</Typography>
+                        <Typography size="xs" color="muted">Shapes read from each model&apos;s own file on this computer. The finished Lab reads the model you pick, live, and adds &quot;Watch it think&quot;: each block&apos;s guess at the next word for a sentence you type, run on your own computer.</Typography>
+                    </Container>
+                    <HairlineFigure folder="training" name="tower" title="The tower: a model's blocks" data={shape} />
+                </Container>
+            )}
+
+            {part === 'teach' && (
+                <Container layout="flex-column" gap="xl" padding="none" width="100%">
+                    <Container layout="grid" columns={3} gap="md" padding="none" width="100%">
+                        {LAB_TEACH.map((one) => (
+                            <Card key={one.id} layout="flex-column" gap="xs" padding="md" width="100%">
+                                <Container layout="flex" align="center" gap="sm" padding="none"><Icon name={one.icon} size="sm" color="primary" /><Typography size="md" weight="semibold">{one.title}</Typography></Container>
+                                <Typography size="sm">{one.text}</Typography>
+                                <Typography size="xs" color="muted">{`Good for: ${one.good}`}</Typography>
+                            </Card>
+                        ))}
+                    </Container>
+                    <Container layout="grid" columns={2} gap="xl" padding="none" width="100%">
+                        <Container layout="flex-column" gap="md" padding="none" minWidth="0">
+                            <Typography size="md" weight="semibold">The helper model</Typography>
+                            <Typography size="sm">A second model reads and checks for you. Pick any model you can use: one on your computers, a pool, Cloud or a rented card. It should be stronger than the model you train; Stage 6B&apos;s scores suggest which.</Typography>
+                            <Select size="sm" label="Helper" value={chosenHelper} onChange={(value) => setHelper(String(value))} width="100%" options={helpers.map((one) => ({ value: one, label: one }))} />
+                            <Container layout="flex-column" gap="xs" padding="none" width="100%">
+                                {LAB_HELPER.map(([role, text]) => (
+                                    <Typography key={role} size="sm"><b>{role}.</b> {text}</Typography>
+                                ))}
+                            </Container>
+                            <Typography size="xs" color="muted">Some models&apos; terms forbid using their answers to train another model; the helper is checked the same way as the model being trained.</Typography>
+                        </Container>
+                        <HairlineFigure folder="training" name="reader" title="The reader: a book turned into lessons" data={{ ...LAB_READER, helpers: [chosenHelper] }} />
+                    </Container>
+                    <Container layout="grid" columns={2} gap="xl" padding="none" width="100%">
+                        <Container layout="flex-column" gap="md" padding="none" minWidth="0">
+                            <Container layout="flex" align="center" gap="sm" padding="none"><Typography size="md" weight="semibold">The exam</Typography><Badge size="xs">Example numbers</Badge></Container>
+                            <Typography size="sm">Before and after training the model sits the same tests: questions from your book it never saw as lessons, 15 things it already knew, and Stage 6B&apos;s benchmarks. You see what it gained, and what it lost.</Typography>
+                            <Typography size="xs" color="muted">Slide Training to watch the after rack fill. A test that drops shows what training cost.</Typography>
+                        </Container>
+                        <HairlineFigure folder="training" name="exam" title="The exam: before and after" data={LAB_EXAM} />
+                    </Container>
+                </Container>
+            )}
+
+            {part === 'parts' && (
+                <Container layout="flex-column" gap="xl" padding="none" width="100%">
+                    <Container layout="grid" columns={2} gap="xl" padding="none" width="100%">
+                        <Container layout="flex-column" gap="md" padding="none" minWidth="0">
+                            {modelPicker}
+                            <Typography size="md" weight="semibold">Clip-ons and new blocks</Typography>
+                            <Typography size="sm"><b>Adapters</b> clip onto each block&apos;s attention and feed-forward parts; the model&apos;s own numbers never change, so you can keep several (your writing style, Mollama&apos;s tools, a book) and switch them on and off. Turn on Clip-ons to see where.</Typography>
+                            <Typography size="sm"><b>New blocks</b> are copies slotted into the stack that alone learn, so a new subject goes into them and what the model knew stays put. Slide New blocks to add them.</Typography>
+                        </Container>
+                        <HairlineFigure folder="training" name="tower" title="Adapters and new blocks" data={shape} />
+                    </Container>
+                    <Container layout="grid" columns={3} gap="md" padding="none" width="100%">
+                        <Card layout="flex-column" gap="xs" padding="md" width="100%">
+                            <Container layout="flex" align="center" justify="between" gap="sm" padding="none"><Typography size="md" weight="semibold">Read more at once</Typography><Badge size="xs" color="success">In Soup</Badge></Container>
+                            <Typography size="sm">{`Stretches the model's sense of position, then trains it briefly on long texts: ${shape.ctx.toLocaleString()} tokens could become several times that.`}</Typography>
+                            <Typography size="xs" color="muted">Takes a lot of graphics memory: small models on 8 GB, larger ones on a rented card.</Typography>
+                        </Card>
+                        <Card layout="flex-column" gap="xs" padding="md" width="100%">
+                            <Container layout="flex" align="center" justify="between" gap="sm" padding="none"><Typography size="md" weight="semibold">Use tools</Typography><Badge size="xs" color="success">In Soup</Badge></Container>
+                            <Typography size="sm">Tool use is learned from examples, not added as a part: lessons made from Mollama&apos;s own good chats, when to call a function, when to call none, what to send.</Typography>
+                            <Typography size="xs" color="muted">Measured with Stage 6B&apos;s tool scores before and after.</Typography>
+                        </Card>
+                        <Card layout="flex-column" gap="xs" padding="md" width="100%">
+                            <Container layout="flex" align="center" justify="between" gap="sm" padding="none"><Typography size="md" weight="semibold">Mix two models</Typography><Badge size="xs" color="warning">To research</Badge></Container>
+                            <Typography size="sm">Blending two models of one family into one. Popular in the open-model community, with results that are hit and miss. Not in Soup.</Typography>
+                        </Card>
+                    </Container>
+                </Container>
+            )}
+
+            {part === 'scratch' && (
+                <Container layout="grid" columns={2} gap="xl" padding="none" width="100%">
+                    <Container layout="flex-column" gap="md" padding="none" minWidth="0">
+                        <Container layout="flex" align="center" gap="sm" padding="none"><Typography size="md" weight="semibold">A tiny model, from nothing</Typography><Badge size="xs">Example run</Badge></Container>
+                        <Typography size="sm">A model of 10 to 85 million parameters that starts knowing nothing and learns to write from one book, in about an hour on an 8 GB card. It will never be an assistant; the point is to watch how every model you use was made.</Typography>
+                        <Typography size="sm">Slide Training steps: the blocks are laid, then the weight of its mistakes sinks, fast at first and then slowly, while what it writes goes from random letters to simple sentences.</Typography>
+                        <Typography size="xs" color="muted">An 8B assistant took its maker over a million graphics-card hours and trillions of words. Soup has a template for training from scratch (pretrain).</Typography>
+                    </Container>
+                    <HairlineFigure folder="training" name="scratch" title="Built from scratch" data={LAB_SCRATCH} />
+                </Container>
+            )}
+
+            {part === 'soup' && (
+                <Container layout="grid" columns={2} gap="lg" padding="none" width="100%">
+                    {LAB_CAN.map((group) => (
+                        <Card key={group.title} layout="flex-column" gap="sm" padding="md" width="100%">
+                            <Typography size="md" weight="semibold">{group.title}</Typography>
+                            <LabRows rows={group.rows} icon={group.icon} color={group.color} />
+                        </Card>
+                    ))}
+                </Container>
+            )}
+        </Container>
+    );
+};
+
 const TABS = [
     { id: 'discover', label: 'Download', icon: 'FiDownloadCloud', about: 'Models you can download onto this computer' },
     { id: 'installed', label: 'Installed', icon: 'FiHardDrive', about: 'The models already on this computer' },
     { id: 'train', label: 'Train', icon: 'FaDumbbell', about: 'Teach a model on this computer' },
+    { id: 'lab', label: 'Training Lab', icon: 'FiLayers', about: 'Prototype: take a model apart, teach it, change its parts' },
     { id: 'online', label: 'Online', icon: 'FiGlobe', about: 'Models that run online: cloud models and your own keys' }
 ];
 const PROVIDER_ICONS = { ollama: 'SiOllama', anthropic: 'SiAnthropic', openai: 'FiZap', google: 'SiGooglegemini', moonshot: 'FiMoon', deepseek: 'SiDeepseek', xai: 'SiX', mistral: 'SiMistralai', openrouter: 'SiOpenrouter', groq: 'FiCpu', cerebras: 'FiCpu' };
@@ -1616,13 +1852,13 @@ const ModelsPage = () => {
 
             <Container layout="flex-column" gap="xl" padding="none" width="100%" wrap={false}>
                 {tab === 'online' && <OnlineTab />}
-                {tab !== 'online' && devices?.length === 0 && (
+                {tab !== 'online' && tab !== 'lab' && devices?.length === 0 && (
                     <Empty icon="FiMonitor" title="No device is connected to your account" text="Open the Devices page to add a computer. Its models are then managed here." />
                 )}
-                {tab !== 'online' && device && !device.online && (
+                {tab !== 'online' && tab !== 'lab' && device && !device.online && (
                     <Empty icon="FiMonitor" title={`${device.name} is offline`} text="Open the Mollama desktop app on that computer to see and manage its models." />
                 )}
-                {tab !== 'online' && device?.online && device.paused && (
+                {tab !== 'online' && tab !== 'lab' && device?.online && device.paused && (
                     <Empty icon="FiPause" title={`${device.name} is paused`} text="Resume it on the Devices page to see and manage its models." />
                 )}
                 {device?.online && tab === 'discover' && (
@@ -1648,6 +1884,7 @@ const ModelsPage = () => {
                 )}
                 {device?.online && tab === 'installed' && <InstalledTab installed={installed} canManage={canManage} onDelete={deleteModel} elsewhere={elsewhere} />}
                 {device?.online && !device.paused && tab === 'train' && <TrainTab device={device} />}
+                {tab === 'lab' && <LabTab installed={installed} />}
             </Container>
         </Page>
     );

@@ -125,25 +125,32 @@ const kitFile = (path) => {
     }
     return kitFiles.get(path);
 };
-const PoolFigure = ({ name, title }) => {
+// A Hairline figure kept as figure code in public/<folder>/, put on the library's bench and kernel; `data` reaches the
+// figure as its LAB constant.
+export const HairlineFigure = ({ name, title, folder = 'pooling', data = null }) => {
     const [page, setPage] = useState({});
+    const given = data ? JSON.stringify(data) : '';
     useEffect(() => {
         let live = true;
         setPage({});
-        const figure = fetch(`/pooling/${name}.js`).then((reply) => {
+        const figure = fetch(`/${folder}/${name}.js`).then((reply) => {
             if (!reply.ok) throw new Error('missing');
             return reply.text();
         });
         Promise.all([kitFile('bench.html'), kitFile('kernel.js'), figure]).then(
-            ([bench, kernel, code]) => { if (live) setPage({ html: bench.replace('/*KERNEL*/', () => `\n${kernel}\n`).replace('/*FIGURE*/', () => `\n${code}\n`) }); },
+            ([bench, kernel, code]) => {
+                const lab = given ? `const LAB = ${given.replace(/</g, '\\u003c')};\n` : '';
+                if (live) setPage({ html: bench.replace('/*KERNEL*/', () => `\n${kernel}\n`).replace('/*FIGURE*/', () => `\n${lab}${code}\n`) });
+            },
             () => { if (live) setPage({ failed: true }); }
         );
         return () => { live = false; };
-    }, [name]);
+    }, [name, folder, given]);
     if (page.failed) return <Typography size="xs" color="muted">The drawing could not be loaded.</Typography>;
     if (!page.html) return <Typography size="xs" color="muted">Drawing…</Typography>;
     return <Frame html={page.html} title={title} width="100%" height="440px" maxHeight="760px" variables={FIGURE_PALETTE} dressed fit />;
 };
+const PoolFigure = HairlineFigure;
 
 // Every list is marked the same way: numbered for the steps and with the part's own mark otherwise.
 const POOL_MARK = { wiring: 'FiLink', benefits: 'FiCheck', risks: 'FiAlertTriangle', tips: 'FiInfo' };
