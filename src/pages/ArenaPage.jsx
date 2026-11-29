@@ -1,15 +1,16 @@
 import React, { useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Page, Container, Card, Typography, Button, ButtonGroup, Badge, Divider, Icon, Input, Select, Switch, Flow } from '@components/Components';
+import { Page, Container, Card, Typography, Button, ButtonGroup, Badge, Divider, Icon, Input, Flow } from '@components/Components';
 import { FlowPanel, parseFlow, writeFlow } from '@components/Flow';
+import { useSearchParams } from 'react-router-dom';
 import { useNotification } from '@contexts/NotificationContext';
 import { useAuth } from '@contexts/AuthContext';
-import { chatService, deviceService, fileService, modelService, pickerMemory, skillService, describeError } from '../client/ai.client';
+import { arenaService, chatService, deviceService, fileService, modelService, pickerMemory, skillService, describeError } from '../client/ai.client';
 import { FileBrowser, Markdown, ModelPicker, Pop, Row, SkillTable, usesTools } from './ChatPage';
 import { MemoryManager, ModelBadges } from './ModelsPage';
 
-// Stage 6 prototype. Computers, models, skills and tools are the person's own, read as the chat page reads them; projects
-// and runs are pretend, kept in this browser only, and nothing is asked of any model.
-const KEPT = 'mollama-arena-prototype-3';
+// Arena page: projects and runs live on the server, which runs the steps; the page edits the plan and shows the run as it changes.
+const LEGACY = 'mollama-arena-prototype-3';
+const SAVED_FIELDS = ['name', 'plan', 'messages', 'master', 'notes', 'phase'];
 const MAX_SKILLS = 8;
 const STEP_TEXT = '2xs';
 const list = (value) => String(value || '').split(',').map((item) => item.trim()).filter(Boolean);
@@ -34,22 +35,17 @@ const ROLES = [
     { value: 'code-reviewer', label: 'Code reviewer', acts: 'reviewer', skills: ['Code Review'] },
     { value: 'tester', label: 'Tester', acts: 'reviewer', skills: ['Webapp Testing', 'TDD'] }
 ];
+const CONNECTOR_FIELDS = [
+    { key: 'sendback', label: 'Send back at most', type: 'select', empty: '2 (usual)', options: ['0', '1', '2', '3', '4', '5'].map((value) => ({ value, label: value === '0' ? 'Never' : value === '1' ? 'Once' : `${value} times` })) },
+    { key: 'review', label: 'Review link', type: 'switch' },
+    { key: 'passes', label: 'What passes', type: 'select', empty: 'The full result', options: [{ value: 'summary', label: 'A summary' }] }
+];
 const roleOf = (value) => ROLES.find((role) => role.value === value) || null;
 // The master model designs the workflow with the person, by Mollama's own Arena Master skill (choosing a model, skills and
 // tools for each step from the person's own) and Dex's Initiative Kickoff (the outcome, what success looks like, first steps).
 const MASTER_SKILLS = ['Arena Master', 'Initiative Kickoff'];
 const actsOf = (value) => roleOf(value)?.acts || 'worker';
 const ROLE_OPTIONS = ROLES.map(({ value, label, acts }) => ({ value, short: label, label: `${label} · ${acts === 'manager' ? 'plans and reviews' : acts === 'reviewer' ? 'checks the steps before it' : 'does a step'}` }));
-
-// What a step writes in a pretend run: a first go that its reviewer sends back once, so the review loop shows, then a
-// better one.
-const draftOf = (step, attempt) => (attempt === 0 ? `${step.name}: a first go, from the instructions and what the steps before it handed over.` : `${step.name}: a better go, answering each point of the criticism.`);
-const noteOf = (step) => `Too general for "${step.name}". Answer the instructions point by point and say where each point comes from.`;
-const wantedSendBacks = () => 1;
-const finalAnswer = (run) => {
-    const done = run.steps.filter((step) => step.acts === 'worker' && step.state === 'done');
-    return `Final answer from ${done.length} of ${run.steps.filter((step) => step.acts === 'worker').length} steps: ${done.map((step) => step.name).join(', ')}.`;
-};
 
 // =============================================================================
 // THE PLAN AS FLOW TEXT
@@ -304,24 +300,22 @@ const checkPlan = (steps, pickers) => {
 };
 
 // =============================================================================
-// THE PRETEND RUN
+// THE RUN
 // =============================================================================
-const ACTIVE = new Set(['starting', 'working', 'reviewing']);
-const ENDED = new Set(['done', 'failed', 'skipped', 'stopped']);
+const ACTIVE = new Set(['working', 'review', 'reviewing', 'watching']);
 const STEP_LOOK = {
     waiting: { label: 'Waiting', color: 'default', canvas: 'neutral' },
-    starting: { label: 'Starting', color: 'tertiary', canvas: 'tertiary' },
     working: { label: 'Working', color: 'tertiary', canvas: 'tertiary' },
-    reviewing: { label: 'Being reviewed', color: 'warning', canvas: 'warning' },
+    review: { label: 'Waiting for review', color: 'warning', canvas: 'warning' },
+    reviewing: { label: 'Reviewing', color: 'warning', canvas: 'warning' },
     done: { label: 'Done', color: 'success', canvas: 'success' },
     partly: { label: 'Not fully accepted', color: 'warning', canvas: 'warning' },
     failed: { label: 'Failed', color: 'error', canvas: 'error' },
     skipped: { label: 'Skipped', color: 'default', canvas: 'neutral' },
     stopped: { label: 'Stopped', color: 'default', canvas: 'neutral' },
-    managing: { label: 'Managing', color: 'tertiary', canvas: 'tertiary' },
-    watching: { label: 'Reviewing', color: 'warning', canvas: 'warning' }
+    watching: { label: 'Watching its steps', color: 'warning', canvas: 'warning' }
 };
-const lookOf = (step) => STEP_LOOK[step.state === 'done' && !step.accepted ? 'partly' : step.state];
+const lookOf = (step) => STEP_LOOK[step.state === 'done' && step.accepted === false ? 'partly' : step.state] || STEP_LOOK.waiting;
 const RUN_LOOK = {
     running: { label: 'Running', color: 'tertiary' },
     stopping: { label: 'Stopping after the reply in progress', color: 'warning' },
@@ -332,113 +326,7 @@ const RUN_LOOK = {
     failed: { label: 'Failed', color: 'error' }
 };
 const runActive = (run) => Boolean(run) && ['running', 'stopping', 'answering'].includes(run.status);
-
-const newRun = (project, number, pickers) => {
-    const steps = readSteps(project.plan);
-    const nameFor = (step) => pickers.modelOf(step.device, step.model)?.displayName || step.model || 'A model';
-    // The top manager writes the final answer; each step is reviewed by the nearest manager connected before it.
-    const manager = steps.find((step) => step.acts === 'manager' && step.after.length === 0) || steps.find((step) => step.acts === 'manager');
-    const nearestManager = (step) => {
-        const seen = new Set([step.id]);
-        let ring = step.after;
-        while (ring.length > 0) {
-            const found = steps.find((other) => ring.includes(other.id) && other.acts === 'manager');
-            if (found) return found;
-            ring.forEach((id) => seen.add(id));
-            ring = [...new Set(ring.flatMap((id) => steps.find((other) => other.id === id)?.after || []))].filter((id) => !seen.has(id));
-        }
-        return manager;
-    };
-    return {
-        id: `run-${Date.now()}`,
-        number,
-        startedAt: new Date().toISOString(),
-        status: 'running',
-        final: null,
-        wait: 0,
-        manager: manager ? nameFor(manager) : 'The manager',
-        steps: steps.map((step) => {
-            const reviewer = steps.find((other) => other.acts === 'reviewer' && other.after.includes(step.id));
-            return {
-                ...step,
-                who: nameFor(step),
-                reviewedBy: reviewer ? nameFor(reviewer) : step.acts === 'worker' && nearestManager(step) ? nameFor(nearestManager(step)) : null,
-                lanes: pickers.deviceOf(step.device)?.kind === 'cloud' ? [] : [step.device],
-                state: step.acts === 'manager' ? 'managing' : 'waiting',
-                wait: 0,
-                tries: 0,
-                log: [],
-                accepted: step.acts !== 'worker',
-                message: ''
-            };
-        })
-    };
-};
-
-const advance = (run, settings) => {
-    if (run.status === 'answering') {
-        if (run.wait > 1) return { ...run, wait: run.wait - 1 };
-        const workers = run.steps.filter((step) => step.acts === 'worker');
-        return {
-            ...run,
-            status: workers.every((step) => step.state === 'done') ? 'done' : 'partial',
-            final: finalAnswer(run),
-            endedAt: new Date().toISOString(),
-            steps: run.steps.map((step) => (step.acts === 'manager' ? { ...step, state: 'done', log: [...step.log, { kind: 'accept', who: step.who, text: 'Wrote the final answer from the accepted results.' }] } : step))
-        };
-    }
-    const steps = run.steps.map((step) => ({ ...step, log: [...step.log] }));
-    const workers = steps.filter((step) => step.acts === 'worker');
-    for (const step of workers) {
-        if (!ACTIVE.has(step.state)) continue;
-        if (step.wait > 1) { step.wait -= 1; continue; }
-        if (step.state === 'starting') {
-            Object.assign(step, { state: 'working', wait: 2 });
-        } else if (step.state === 'working') {
-            step.log.push({ kind: 'draft', who: step.who, text: draftOf(step, step.tries) });
-            Object.assign(step, { state: 'reviewing', wait: 2 });
-        } else if (step.state === 'reviewing') {
-            const by = step.reviewedBy || run.manager;
-            const wanted = wantedSendBacks(step);
-            if (step.tries < wanted && step.tries < settings.sendBack) {
-                step.log.push({ kind: 'note', who: by, text: noteOf(step, step.tries) });
-                Object.assign(step, { state: 'working', wait: 2, tries: step.tries + 1 });
-            } else {
-                const accepted = step.tries >= wanted;
-                step.log.push({ kind: accepted ? 'accept' : 'kept', who: by, text: accepted ? 'Accepted.' : `Sent back ${step.tries} ${step.tries === 1 ? 'time' : 'times'}, the limit. The best version is kept and marked as not fully accepted.` });
-                Object.assign(step, { state: 'done', accepted });
-            }
-        }
-    }
-    for (const reviewer of steps.filter((step) => step.acts === 'reviewer')) {
-        const inputs = steps.filter((other) => reviewer.after.includes(other.id));
-        if (ENDED.has(reviewer.state)) continue;
-        if (inputs.some((other) => ['failed', 'skipped', 'stopped'].includes(other.state))) Object.assign(reviewer, { state: 'skipped', message: 'Nothing to review: a step before it did not finish.' });
-        else if (inputs.every((other) => other.state === 'done')) {
-            reviewer.log.push({ kind: 'accept', who: reviewer.who, text: `Reviewed ${inputs.map((other) => `"${other.name}"`).join(' and ')}.` });
-            Object.assign(reviewer, { state: 'done', accepted: inputs.every((other) => other.accepted) });
-        } else if (inputs.some((other) => other.state === 'reviewing')) reviewer.state = 'watching';
-        else if (reviewer.state === 'watching') reviewer.state = 'waiting';
-    }
-    if (run.status === 'running') {
-        for (const step of workers) {
-            if (step.state !== 'waiting') continue;
-            const before = steps.filter((other) => step.after.includes(other.id));
-            const lost = before.find((other) => ['failed', 'skipped', 'stopped'].includes(other.state));
-            if (lost) { Object.assign(step, { state: 'skipped', message: `Not run, because "${lost.name}" did not finish.` }); continue; }
-            if (!before.every((other) => other.state === 'done')) continue;
-            if (steps.some((other) => ACTIVE.has(other.state) && other.lanes.some((lane) => step.lanes.includes(lane)))) continue;
-            if (settings.offline && step.lanes.length) { Object.assign(step, { state: 'failed', message: 'Its computer went offline, so this step ended. Steps that do not need it carry on.' }); continue; }
-            Object.assign(step, { state: 'starting', wait: 1 });
-        }
-    }
-    const next = { ...run, steps };
-    if (workers.some((step) => ACTIVE.has(step.state))) return next;
-    if (run.status === 'stopping') return { ...next, status: 'stopped', endedAt: new Date().toISOString(), steps: steps.map((step) => (step.acts === 'manager' ? { ...step, state: 'stopped' } : step)) };
-    const pending = steps.filter((step) => step.acts !== 'manager' && !ENDED.has(step.state));
-    if (pending.length === 0) return workers.some((step) => step.state === 'done') ? { ...next, status: 'answering', wait: 2 } : { ...next, status: 'failed', endedAt: new Date().toISOString() };
-    return next;
-};
+const runLook = (run) => RUN_LOOK[run?.status] || { label: run?.status || '', color: 'default' };
 
 // =============================================================================
 // TALKING WITH THE MASTER MODEL
@@ -558,31 +446,13 @@ const drawnPlan = (text, pickers) => {
 };
 const saidText = (text) => String(text || '').replace(/```[a-z]*\s*(<Flow[\s>][\s\S]*?<\/Flow>)\s*```/gi, '$1').replace(FLOW_BLOCK, '').replace(/\n{3,}/g, '\n\n').trim();
 
-// =============================================================================
-// PROJECTS, KEPT IN THIS BROWSER
-// =============================================================================
-const SETTINGS = { sendBack: 2, changes: 'step', atOnce: 2, offline: false, speed: 700 };
-const newProject = (name = 'New project') => ({ id: `project-${Date.now()}`, name, plan: null, messages: [], phase: 'planning', run: null, runs: [], createdAt: new Date().toISOString() });
-const readKept = () => {
-    try {
-        const kept = JSON.parse(localStorage.getItem(KEPT) || 'null');
-        if (!kept?.projects?.length) return null;
-        // The first prototype named its starting project after a sample task; one still untouched starts afresh.
-        const projects = kept.projects.map((project) => (project.name === 'Refund policy' && project.messages.length === 0 && project.runs.length === 0 ? { ...project, name: 'New project' } : project)).map((project) => (runActive(project.run)
-            ? { ...project, phase: 'ran', run: { ...project.run, status: 'stopped', steps: project.run.steps.map((step) => (ACTIVE.has(step.state) || step.state === 'managing' ? { ...step, state: 'stopped', message: 'Stopped when the page was closed.' } : step)) } }
-            : project));
-        return { ...kept, projects, settings: { ...SETTINGS, ...kept.settings } };
-    } catch {
-        return null;
-    }
-};
 const when = (iso) => (iso ? new Date(iso).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
 
 // =============================================================================
 // SMALL PARTS
 // =============================================================================
 const Line = ({ entry }) => {
-    const look = { draft: ['FiFileText', 'text', 'Draft'], note: ['FiCornerUpLeft', 'warning', 'Sent back'], accept: ['FiCheck', 'success', 'Review'], kept: ['FiAlertTriangle', 'warning', 'Review'] }[entry.kind];
+    const look = { draft: ['FiFileText', 'text', 'Draft'], review: ['FiSearch', 'text', 'Review'], note: ['FiMessageSquare', 'warning', 'Note'], accept: ['FiCheck', 'success', 'Accepted'], kept: ['FiAlertTriangle', 'warning', 'Kept'], error: ['FiAlertCircle', 'error', 'Error'] }[entry.kind] || ['FiFileText', 'text', entry.kind];
     return (
         <Container layout="flex-column" gap="none" padding="none" width="100%">
             <Container layout="flex" gap="xs" align="center" padding="none">
@@ -600,26 +470,11 @@ const StepResult = ({ step, title }) => (
         <Container layout="flex" gap="xs" align="center" padding="none">
             {title && <Typography size="xxs" weight="semibold">{title}</Typography>}
             <Badge size="xxs" color={lookOf(step).color}>{lookOf(step).label}</Badge>
+            {step.tries > 0 && <Typography size="xxs" color="muted">Sent back {step.tries} {step.tries === 1 ? 'time' : 'times'}</Typography>}
         </Container>
         {step.message && <Typography as="p" size="xxs" color={step.state === 'failed' ? 'error' : 'muted'} margin="none">{step.message}</Typography>}
-        {step.log.length === 0 && !step.message && <Typography size="xxs" color="muted">Nothing written yet.</Typography>}
-        {step.log.map((entry, index) => <Line key={index} entry={entry} />)}
-    </Container>
-);
-
-const SettingsForm = ({ settings, onChange }) => (
-    <Container layout="flex-column" gap="sm" padding="none" width="100%">
-        <Typography size="xs" weight="semibold">Run settings</Typography>
-        <Typography size="xxs" color="muted">The open decisions of Stage 6, to try out.</Typography>
-        <Select size="xs" width="100%" label="Send a result back at most" value={String(settings.sendBack)} onChange={(value) => onChange({ sendBack: Number(value) })}
-            options={[0, 1, 2, 3].map((count) => ({ value: String(count), label: count === 0 ? 'Never: accept the first result' : `${count} ${count === 1 ? 'time' : 'times'}${count === 2 ? ' (recommended)' : ''}` }))} />
-        <Select size="xs" width="100%" label="Tools that change things" value={settings.changes} onChange={(value) => onChange({ changes: value })}
-            options={[{ value: 'step', label: 'Allowed or refused in each step (recommended)' }, { value: 'never', label: 'Never during a run' }]} />
-        <Select size="xs" width="100%" label="Projects running at once" value={String(settings.atOnce)} onChange={(value) => onChange({ atOnce: Number(value) })}
-            options={[1, 2, 3].map((count) => ({ value: String(count), label: `${count}${count === 2 ? ' (recommended)' : ''}` }))} />
-        <Select size="xs" width="100%" label="Pretend speed" value={String(settings.speed)} onChange={(value) => onChange({ speed: Number(value) })}
-            options={[{ value: '1400', label: 'Slow' }, { value: '700', label: 'Normal' }, { value: '250', label: 'Fast' }]} />
-        <Switch size="xs" label="A computer goes offline mid-run" checked={settings.offline} onChange={(event) => onChange({ offline: event.target.checked })} />
+        {(step.log || []).length === 0 && !step.message && <Typography size="xxs" color="muted">Nothing written yet.</Typography>}
+        {(step.log || []).map((entry, index) => <Line key={index} entry={entry} />)}
     </Container>
 );
 
@@ -683,10 +538,71 @@ const MasterChat = ({ project, name, writing, live, locked, attached, onAttach, 
     );
 };
 
+const MasterNotes = ({ project, run, running, onNote }) => {
+    const [text, setText] = useState('');
+    const [adding, setAdding] = useState(false);
+    const notes = [...(run?.notes || []), ...(project.notes || [])];
+    const add = async () => {
+        if (!text.trim() || adding) return;
+        setAdding(true);
+        try {
+            if (await onNote(text.trim())) setText('');
+        } finally {
+            setAdding(false);
+        }
+    };
+    return (
+        <Container layout="flex-column" gap="xs" padding="none" width="100%">
+            <Typography as="p" size="xxs" color="muted" margin="none">{running ? 'Notes go to the run in progress; the manager reads them before the next step.' : 'Notes stay with the project.'}</Typography>
+            <Container layout="flex-column" gap="xs" padding="none" width="100%" maxHeight="40vh" overflow="auto">
+                {notes.length === 0 && <Typography size="xxs" color="muted">No notes yet.</Typography>}
+                {notes.map((note, index) => (
+                    <Container key={index} layout="flex-column" gap="none" padding="none" width="100%">
+                        <Container layout="flex" gap="xs" align="center" padding="none">
+                            <Typography size="xxs" weight="semibold" color={note.who === 'you' ? 'muted' : 'primary'}>{note.who === 'you' ? 'You' : note.who}</Typography>
+                            <Typography size="xxs" color="muted">{when(note.at)}</Typography>
+                        </Container>
+                        <Typography as="p" size="xxs" margin="none">{note.text}</Typography>
+                    </Container>
+                ))}
+            </Container>
+            <Container layout="flex" gap="xs" padding="none" width="100%" align="end" wrap={false}>
+                <Input size="xs" multiline rows={2} flexFill value={text} onChange={(event) => setText(event.target.value)} placeholder="Add a note" aria-label="Note"
+                    onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); add(); } }} />
+                <Button size="xs" color="primary" disabled={!text.trim() || adding} onClick={add}><Icon name="FiPlus" size="xs" />Add</Button>
+            </Container>
+        </Container>
+    );
+};
+
+const MasterFiles = ({ attached, steps }) => {
+    const stepFiles = steps.flatMap((step) => step.files.map((path) => ({ path, step: step.name })));
+    if (attached.files.length === 0 && stepFiles.length === 0) return <Typography size="xxs" color="muted">No files yet. Attach a document to a message, or add files to a step in its settings.</Typography>;
+    return (
+        <Container layout="flex-column" gap="xs" padding="none" width="100%" maxHeight="50vh" overflow="auto">
+            {attached.files.map((file) => (
+                <Container key={file.id} layout="flex" gap="xs" align="center" padding="none" width="100%" wrap={false}>
+                    <Icon name="FiFileText" size="xs" />
+                    <Typography size="xxs" truncate>{file.path || file.name}</Typography>
+                    <Typography size="xxs" color="muted">Master chat</Typography>
+                </Container>
+            ))}
+            {stepFiles.map((file, index) => (
+                <Container key={`${file.step}-${file.path}-${index}`} layout="flex" gap="xs" align="center" padding="none" width="100%" wrap={false}>
+                    <Icon name="FiFileText" size="xs" />
+                    <Typography size="xxs" truncate>{file.path}</Typography>
+                    <Typography size="xxs" color="muted">{file.step}</Typography>
+                </Container>
+            ))}
+        </Container>
+    );
+};
+
 // The master model: chosen with the chat page's picker, given skills with the chat page's table, and shown every model
 // it can give a step.
-const MasterPanel = ({ project, pickers, master, onMaster, writing, live, locked, attached, onAttach, onRemoveFile, onSend, onStop, onFull }) => {
+const MasterPanel = ({ project, pickers, master, onMaster, writing, live, locked, attached, onAttach, onRemoveFile, onSend, onStop, onFull, run, running, steps, onNote }) => {
     const [pop, setPop] = useState(null);
+    const [section, setSection] = useState('chat');
     // The master model starts on one of the person's own free models; they may choose any, a paid online one included.
     const device = master.device || pickers.freeDevice;
     const entry = pickers.models[device] || {};
@@ -716,7 +632,14 @@ const MasterPanel = ({ project, pickers, master, onMaster, writing, live, locked
                     </Pop>
                 </Container>
             </Container>
-            <MasterChat project={project} name={name} writing={writing} live={live} locked={locked} attached={attached} onAttach={onAttach} onRemoveFile={onRemoveFile} onSend={onSend} onStop={onStop} />
+            <ButtonGroup size="xs" justify="start" selectable={false}>
+                {[['chat', 'FiMessageCircle', 'Chat'], ['notes', 'FiEdit3', 'Notes'], ['files', 'FiFileText', 'Files']].map(([id, icon, label]) => (
+                    <Button key={id} size="xs" selected={section === id} aria-pressed={section === id} onClick={() => setSection(id)}><Icon name={icon} size="xs" />{label}</Button>
+                ))}
+            </ButtonGroup>
+            {section === 'chat' && <MasterChat project={project} name={name} writing={writing} live={live} locked={locked} attached={attached} onAttach={onAttach} onRemoveFile={onRemoveFile} onSend={onSend} onStop={onStop} />}
+            {section === 'notes' && <MasterNotes project={project} run={run} running={running} onNote={onNote} />}
+            {section === 'files' && <MasterFiles attached={attached} steps={steps} />}
         </Container>
     );
 };
@@ -728,11 +651,11 @@ const RunsView = ({ runs }) => {
     return (
         <Container layout="flex-column" gap="sm" padding="none" width="100%">
             <Typography size="xs" weight="semibold">Runs</Typography>
-            {[...runs].reverse().map((run) => (
+            {runs.map((run) => (
                 <Container key={run.id} layout="flex" justify="between" align="center" gap="xs" padding="none" width="100%" wrap={false}>
                     <Container layout="flex-column" gap="none" padding="none">
-                        <Typography size="xxs" weight="semibold">Run {run.number} · {RUN_LOOK[run.status].label}</Typography>
-                        <Typography size="xxs" color="muted">{when(run.startedAt)} · {run.manager} managing</Typography>
+                        <Typography size="xxs" weight="semibold">Run {run.number} · {runLook(run).label}</Typography>
+                        <Typography size="xxs" color="muted">{when(run.startedAt)} · {run.master?.model || 'The manager'} managing</Typography>
                     </Container>
                     {runs.length > 1 && (
                         <Button size="xxs" flat selected={compare.includes(run.id)} onClick={() => setCompare((now) => (now.includes(run.id) ? now.filter((id) => id !== run.id) : [...now, run.id].slice(-2)))}>
@@ -762,18 +685,18 @@ const RunsView = ({ runs }) => {
     );
 };
 
-const ProjectMenu = ({ project, projects, onOpen, onRename, onDelete }) => (
+const ProjectMenu = ({ project, projects, running, onOpen, onRename, onDelete }) => (
     <Container layout="flex-column" gap="sm" padding="none" width="100%">
         <Input size="xs" width="100%" label="Name" value={project.name} onChange={(event) => onRename(event.target.value)} />
         <Typography size="xxs" weight="semibold">Projects</Typography>
         <Container layout="flex-column" gap="xs" padding="none" width="100%" maxHeight="40vh" overflow="auto">
             {projects.map((entry) => (
                 <Button key={entry.id} size="xs" flat align="start" selected={entry.id === project.id} onClick={() => onOpen(entry.id)}>
-                    <Icon name={runActive(entry.run) ? 'FiActivity' : entry.phase === 'finished' ? 'FiCheckCircle' : 'FiFolder'} size="xs" />{entry.name}
+                    <Icon name={(entry.id === project.id ? running : entry.running) ? 'FiActivity' : entry.phase === 'finished' ? 'FiCheckCircle' : 'FiFolder'} size="xs" />{entry.name}
                 </Button>
             ))}
         </Container>
-        <Button size="xs" color="error" flat align="start" disabled={runActive(project.run)} onClick={onDelete}><Icon name="FiTrash2" size="xs" />Delete this project</Button>
+        <Button size="xs" color="error" flat align="start" disabled={running} onClick={onDelete}><Icon name="FiTrash2" size="xs" />Delete this project</Button>
     </Container>
 );
 
@@ -784,69 +707,155 @@ const ArenaPage = () => {
     const { success, warning, info, confirm, error: notifyError } = useNotification();
     const { user } = useAuth();
     const pickers = usePickers();
-    const kept = useMemo(readKept, []);
-    const [projects, setProjects] = useState(() => kept?.projects || [newProject()]);
-    const [openId, setOpenId] = useState(() => kept?.openId || null);
-    const [settings, setSettings] = useState(() => kept?.settings || SETTINGS);
+    const [params, setParams] = useSearchParams();
+    const [projects, setProjects] = useState([]);
+    const [openId, setOpenId] = useState(null);
+    const [project, setProject] = useState(null);
+    const [runs, setRuns] = useState([]);
+    const [serverProblems, setServerProblems] = useState({});
     const [writing, setWriting] = useState(false);
     const [live, setLive] = useState({ text: '', note: '' });
     const [memoryOpen, setMemoryOpen] = useState(false);
     const [masterOpen, setMasterOpen] = useState(false);
     const flow = useRef(null);
+    const notify = useRef(notifyError);
+    notify.current = notifyError;
+    const projectRef = useRef(null);
+    const saved = useRef({ id: null, values: {} });
+    const dirty = useRef(new Set());
+    const timer = useRef(null);
+    const started = useRef(new Set());
 
-    const project = projects.find((entry) => entry.id === openId) || projects[0];
-    const update = useCallback((id, change) => setProjects((current) => current.map((entry) => (entry.id === id ? { ...entry, ...(typeof change === 'function' ? change(entry) : change) } : entry))), []);
+    const flush = useCallback(async () => {
+        clearTimeout(timer.current);
+        const entry = projectRef.current;
+        if (!entry || saved.current.id !== entry.id) return;
+        const body = {};
+        for (const key of dirty.current) if (JSON.stringify(entry[key] ?? null) !== saved.current.values[key]) body[key] = entry[key] ?? null;
+        dirty.current.clear();
+        const keys = Object.keys(body);
+        if (keys.length === 0) return;
+        keys.forEach((key) => { saved.current.values[key] = JSON.stringify(body[key]); });
+        try {
+            await arenaService.update(entry.id, body);
+        } catch (error) {
+            keys.forEach((key) => { delete saved.current.values[key]; dirty.current.add(key); });
+            notify.current(describeError(error, 'The project could not be saved.'));
+        }
+    }, []);
+
+    const update = useCallback((id, change, now = false) => {
+        const entry = projectRef.current;
+        if (!entry || entry.id !== id) return;
+        const next = { ...entry, ...(typeof change === 'function' ? change(entry) : change) };
+        SAVED_FIELDS.forEach((key) => { if (next[key] !== entry[key]) dirty.current.add(key); });
+        projectRef.current = next;
+        setProject(next);
+        if (next.name !== entry.name || next.phase !== entry.phase) setProjects((current) => current.map((one) => (one.id === id ? { ...one, name: next.name, phase: next.phase } : one)));
+        clearTimeout(timer.current);
+        timer.current = setTimeout(flush, now ? 0 : 600);
+    }, [flush]);
+
+    useEffect(() => () => { flush(); }, [flush]);
+
+    const openProject = useCallback(async (id) => {
+        await flush();
+        setOpenId(id);
+        setParams({ project: id }, { replace: true });
+    }, [flush, setParams]);
+
+    useEffect(() => {
+        let current = true;
+        (async () => {
+            try {
+                let all = (await arenaService.projects()).projects;
+                if (all.length === 0) {
+                    let old = null;
+                    try { old = JSON.parse(localStorage.getItem(LEGACY) || 'null'); } catch { old = null; }
+                    const earlier = old?.projects || [];
+                    for (const entry of earlier) {
+                        await arenaService.create({ name: entry.name, ...(entry.plan ? { plan: entry.plan } : {}), messages: entry.messages || [], ...(entry.master ? { master: entry.master } : {}), phase: 'planning' });
+                    }
+                    if (earlier.length) {
+                        try { localStorage.removeItem(LEGACY); } catch { /* nothing to remove */ }
+                        all = (await arenaService.projects()).projects;
+                    }
+                }
+                if (all.length === 0) all = [(await arenaService.create({ name: 'New project' })).project];
+                if (!current) return;
+                const wanted = params.get('project');
+                setProjects(all);
+                setOpenId(all.some((entry) => entry.id === wanted) ? wanted : all[0].id);
+            } catch (error) {
+                notify.current(describeError(error, 'Your projects could not be loaded.'));
+            }
+        })();
+        return () => { current = false; };
+    }, []); // eslint-disable-line react-hooks/exhaustive-deps
+
+    useEffect(() => {
+        if (!openId) return undefined;
+        let current = true;
+        projectRef.current = null;
+        setProject(null);
+        setRuns([]);
+        setServerProblems({});
+        if (params.get('project') !== openId) setParams({ project: openId }, { replace: true });
+        Promise.all([arenaService.project(openId), arenaService.runs(openId)]).then(([opened, ran]) => {
+            if (!current) return;
+            const loaded = { ...opened.project, messages: opened.project.messages || [], notes: opened.project.notes || [] };
+            saved.current = { id: loaded.id, values: Object.fromEntries(SAVED_FIELDS.map((key) => [key, JSON.stringify(loaded[key] ?? null)])) };
+            dirty.current.clear();
+            projectRef.current = loaded;
+            setProject(loaded);
+            setRuns(ran.runs || []);
+        }).catch((error) => notify.current(describeError(error, 'The project could not be opened.')));
+        return () => { current = false; };
+    }, [openId]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    const wanted = params.get('project');
+    useEffect(() => {
+        if (wanted && openId && wanted !== openId && projects.some((entry) => entry.id === wanted)) openProject(wanted);
+    }, [wanted]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    useEffect(() => {
+        const onRun = (event) => {
+            const { project: projectId, run: changed } = event.detail || {};
+            if (!changed) return;
+            setProjects((current) => current.map((entry) => (entry.id === projectId ? { ...entry, running: runActive(changed) ? changed.status : null } : entry)));
+            if (projectId !== projectRef.current?.id) return;
+            setRuns((current) => (current.some((entry) => entry.id === changed.id) ? current.map((entry) => (entry.id === changed.id ? changed : entry)) : [changed, ...current]));
+        };
+        window.addEventListener('mollama-arena-run', onRun);
+        return () => window.removeEventListener('mollama-arena-run', onRun);
+    }, []);
 
     // A project starts with an empty canvas, and a master model on the person's own computer and model.
     useEffect(() => {
-        if (!project || !pickers.ready) return;
-        if (!project.plan) update(project.id, { plan: writeFlow([], []) });
-        if (!project.master) update(project.id, { master: { ...pickers.placeFor('manager'), skills: pickers.skillsNamed(MASTER_SKILLS).join(',') } });
-    }, [project?.id, project?.plan, project?.master, pickers.ready, pickers.placeFor, pickers.skillsFor, pickers.skillsNamed, update]);
+        if (!project || !pickers.ready || started.current.has(project.id)) return;
+        started.current.add(project.id);
+        const change = {};
+        if (!project.plan) change.plan = writeFlow([], []);
+        if (!project.master || (!project.master.model && !project.master.device)) change.master = { ...(project.master || {}), ...pickers.placeFor('manager'), skills: project.master?.skills || pickers.skillsNamed(MASTER_SKILLS).join(',') };
+        if (Object.keys(change).length) update(project.id, change);
+    }, [project, pickers.ready, pickers.placeFor, pickers.skillsNamed, update]);
 
     useEffect(() => {
-        try { localStorage.setItem(KEPT, JSON.stringify({ projects, openId: project?.id, settings })); } catch { /* kept for this visit only */ }
-    }, [projects, project?.id, settings]);
-
-    const anyRunning = projects.some((entry) => runActive(entry.run));
-    useEffect(() => {
-        if (!anyRunning) return undefined;
-        const timer = setInterval(() => {
-            setProjects((current) => current.map((entry) => {
-                if (!runActive(entry.run)) return entry;
-                const run = advance(entry.run, settings);
-                if (runActive(run)) return { ...entry, run };
-                return { ...entry, run, phase: 'ran', runs: [...entry.runs.filter((old) => old.id !== run.id), run] };
-            }));
-        }, settings.speed);
-        return () => clearInterval(timer);
-    }, [anyRunning, settings]);
-
-    const lastStatus = useRef({});
-    useEffect(() => {
-        for (const entry of projects) {
-            const status = entry.run?.status;
-            const before = lastStatus.current[entry.id];
-            if (before && before !== status && runActive({ status: before }) && !runActive(entry.run)) {
-                if (status === 'done') success(`${entry.name}: run ${entry.run.number} finished.`);
-                else if (status !== 'stopped') warning(`${entry.name}: run ${entry.run.number} ${status === 'failed' ? 'failed' : 'finished with steps missing'}.`);
-            }
-            lastStatus.current[entry.id] = status;
-        }
-    }, [projects, success, warning]);
-
-    useEffect(() => {
-        const timer = setTimeout(() => flow.current?.fit(), 150);
-        return () => clearTimeout(timer);
+        const wait = setTimeout(() => flow.current?.fit(), 150);
+        return () => clearTimeout(wait);
     }, [project?.id, project?.phase]);
 
-    const steps = useMemo(() => (project?.plan ? readSteps(project.plan) : []), [project?.plan]);
-    const problems = useMemo(() => checkPlan(steps, pickers), [steps, pickers]);
-    const problemCount = Object.values(problems).flat().length;
-    const planning = project?.phase === 'planning';
-    const run = project?.run;
-    const showRun = Boolean(run) && !planning;
+    const run = runs[0] || null;
     const running = runActive(run);
+    const planning = project?.phase === 'planning' && !running;
+    const showRun = Boolean(run) && !planning;
+    const steps = useMemo(() => (project?.plan ? readSteps(project.plan) : []), [project?.plan]);
+    const problems = useMemo(() => {
+        const found = checkPlan(steps, pickers);
+        for (const [id, texts] of Object.entries(serverProblems)) if (steps.some((step) => step.id === id)) found[id] = [...new Set([...(found[id] || []), ...texts])];
+        return found;
+    }, [steps, pickers, serverProblems]);
+    const problemCount = Object.values(problems).flat().length;
     const workerCount = steps.filter((step) => step.acts === 'worker').length;
 
     const looks = useMemo(() => {
@@ -864,7 +873,10 @@ const ArenaPage = () => {
     const onCanvas = useCallback((text) => {
         if (!project || project.phase !== 'planning') return;
         const plain = unshown(text);
-        if (plain !== project.plan) update(project.id, { plan: plain });
+        if (plain !== project.plan) {
+            update(project.id, { plan: plain });
+            setServerProblems((now) => (Object.keys(now).length ? {} : now));
+        }
     }, [project, update]);
 
     const toolOptions = useMemo(() => pickers.tools.map((tool) => ({ value: tool.id, label: tool.ready ? tool.name : `${tool.name} · not ready` })), [pickers.tools]);
@@ -895,7 +907,7 @@ const ArenaPage = () => {
                 text: (values) => list(values.files).map((path) => path.split('/').pop()),
                 render: ({ values, set }) => <StepFiles values={values} set={set} project={project} username={user?.username} />
             },
-            ...(list(details.tools).length > 0 && settings.changes === 'step' ? [{ key: 'changes', label: 'May change things', type: 'switch', wide: true }] : []),
+            ...(list(details.tools).length > 0 ? [{ key: 'changes', label: 'May change things', type: 'switch', wide: true }] : []),
             {
                 key: 'skills',
                 label: 'Skills',
@@ -917,7 +929,7 @@ const ArenaPage = () => {
                 )
             }
         ];
-    }, [pickers, toolOptions, settings.changes, warning, project?.name, user?.username]);
+    }, [pickers, toolOptions, warning, project, user?.username]);
 
     // One turn of the conversation with the master model, on a chat of its own on the person's account. Each message carries
     // the page as it is; a plan the reply writes is drawn on the canvas. With no words, it is a note that the person
@@ -1068,25 +1080,77 @@ ${ask}` }, {
         );
     };
 
-    const start = () => {
-        if (projects.filter((entry) => runActive(entry.run)).length >= settings.atOnce) {
-            warning(`${settings.atOnce} ${settings.atOnce === 1 ? 'project is' : 'projects are'} running already. Wait for one to finish, or stop one.`);
-            return;
+    const replaceRun = (next) => setRuns((current) => (current.some((entry) => entry.id === next.id) ? current.map((entry) => (entry.id === next.id ? next : entry)) : [next, ...current]));
+
+    const start = async () => {
+        const id = project.id;
+        try {
+            await flush();
+            const result = await arenaService.start(id);
+            setServerProblems({});
+            replaceRun(result.run);
+            setProjects((current) => current.map((entry) => (entry.id === id ? { ...entry, running: result.run.status } : entry)));
+            update(id, { phase: 'ran' }, true);
+        } catch (error) {
+            const data = error?.response?.data;
+            if (data?.code === 'ARENA_PLAN') {
+                setServerProblems(data.problems || {});
+                warning(data.detail || data.message);
+            } else if (data?.code === 'ARENA_BUSY' || data?.code === 'ARENA_RUNNING') {
+                warning(data.detail || data.message);
+                if (data.code === 'ARENA_RUNNING') arenaService.runs(id).then((result) => setRuns(result.runs || [])).catch(() => {});
+            } else {
+                notifyError(describeError(error, 'The run could not be started.'));
+            }
         }
-        update(project.id, (entry) => ({ phase: 'running', run: newRun(entry, entry.runs.length + 1, pickers) }));
     };
 
-    const stop = () => update(project.id, (entry) => (entry.run.status === 'stopping'
-        ? { phase: 'ran', run: { ...entry.run, status: 'stopped', endedAt: new Date().toISOString(), steps: entry.run.steps.map((step) => (ACTIVE.has(step.state) || step.state === 'managing' ? { ...step, state: 'stopped', message: 'Stopped at once, mid-reply.' } : step)) }, runs: [...entry.runs, { ...entry.run, status: 'stopped' }] }
-        : { run: { ...entry.run, status: 'stopping' } }));
+    const stop = async () => {
+        try {
+            replaceRun((await arenaService.stop(run.id, run.status === 'stopping')).run);
+        } catch (error) {
+            notifyError(describeError(error, 'The run could not be stopped.'));
+        }
+    };
+
+    const create = async () => {
+        try {
+            await flush();
+            const made = (await arenaService.create({ name: 'New project' })).project;
+            setProjects((current) => [made, ...current]);
+            setOpenId(made.id);
+            setParams({ project: made.id }, { replace: true });
+        } catch (error) {
+            notifyError(describeError(error, 'The project could not be created.'));
+        }
+    };
 
     const remove = async () => {
-        if (!(await confirm(`Delete "${project.name}" and its ${project.runs.length} ${project.runs.length === 1 ? 'run' : 'runs'}?`, { confirmLabel: 'Delete', color: 'error', title: 'Delete project' }))) return;
-        setProjects((current) => {
-            const rest = current.filter((other) => other.id !== project.id);
-            return rest.length ? rest : [newProject()];
-        });
-        setOpenId(null);
+        if (!(await confirm(`Delete "${project.name}" and its ${runs.length} ${runs.length === 1 ? 'run' : 'runs'}?`, { confirmLabel: 'Delete', color: 'error', title: 'Delete project' }))) return;
+        try {
+            await arenaService.remove(project.id);
+            clearTimeout(timer.current);
+            dirty.current.clear();
+            saved.current = { id: null, values: {} };
+            let rest = projects.filter((other) => other.id !== project.id);
+            if (rest.length === 0) rest = [(await arenaService.create({ name: 'New project' })).project];
+            setProjects(rest);
+            setOpenId(rest[0].id);
+            setParams({ project: rest[0].id }, { replace: true });
+        } catch (error) {
+            notifyError(describeError(error, 'The project could not be deleted.'));
+        }
+    };
+
+    const addNote = async (text) => {
+        try {
+            if (running) replaceRun((await arenaService.note(run.id, text)).run);
+            else update(project.id, (entry) => ({ notes: [...(entry.notes || []), { text, who: 'you', at: new Date().toISOString() }] }));
+            return true;
+        } catch (error) {
+            notifyError(describeError(error, 'The note could not be added.'));
+            return false;
+        }
     };
 
     const copyAnswer = async (text) => {
@@ -1121,10 +1185,11 @@ ${ask}` }, {
                     empty={planning ? <Typography size="lg" weight="medium" color="muted" align="center" animation="shiny" animationDuration={3500}>Press N to create a step</Typography> : null}
                     stepFields={stepFields}
                     stepPanel={stepPanel}
+                    connectorFields={CONNECTOR_FIELDS}
                 >
                     <FlowPanel position="top-center">
                         <Card layout="flex" align="center" gap="xs" padding="xs" shadow radius="md" maxWidth="calc(100vw - 96px)">
-                            <Button size="xs" flat genieTrigger="click" genie={genie('300px', <ProjectMenu project={project} projects={projects} onOpen={setOpenId} onRename={(name) => update(project.id, { name })} onDelete={remove} />)} title="Rename, switch or delete projects">
+                            <Button size="xs" flat genieTrigger="click" genie={genie('300px', <ProjectMenu project={project} projects={projects} running={running} onOpen={openProject} onRename={(name) => update(project.id, { name })} onDelete={remove} />)} title="Rename, switch or delete projects">
                                 <Icon name="FiGitMerge" size="xs" />{project.name}<Icon name="FiChevronDown" size="xs" />
                             </Button>
                             <Badge size="xxs" color={status?.color || 'default'}>{showRun ? `Run ${run.number}: ` : ''}{status?.label}</Badge>
@@ -1138,19 +1203,20 @@ ${ask}` }, {
                                     <Icon name="FiSquare" size="xs" />{run.status === 'stopping' ? 'Stop now' : 'Stop'}
                                 </Button>
                             )}
-                            {!planning && !running && <Button size="xs" onClick={() => update(project.id, { phase: 'planning' })}><Icon name="FiEdit3" size="xs" />Redesign</Button>}
+                            {!planning && !running && <Button size="xs" onClick={() => update(project.id, { phase: 'planning' }, true)}><Icon name="FiEdit3" size="xs" />Redesign</Button>}
                             {!planning && !running && project.phase !== 'finished' && run?.final && (
-                                <Button size="xs" color="primary" onClick={() => { update(project.id, { phase: 'finished' }); success(`${project.name} is finished. Its final answer stays with the project.`); }}>
+                                <Button size="xs" color="primary" onClick={() => { update(project.id, { phase: 'finished' }, true); success(`${project.name} is finished. Its final answer stays with the project.`); }}>
                                     <Icon name="FiCheckCircle" size="xs" />Finish
                                 </Button>
                             )}
-                            {run?.final && !planning && (
+                            {(run?.final || run?.message) && !planning && (
                                 <Button size="xs" flat genieTrigger="click" genie={genie('380px', (
                                     <Container layout="flex-column" gap="sm" padding="none" width="100%">
                                         <Typography size="xs" weight="semibold">Final answer, run {run.number}</Typography>
-                                        <Typography as="p" size="xxs" margin="none">{run.final}</Typography>
+                                        {run.final && <Typography as="p" size="xxs" margin="none">{run.final}</Typography>}
+                                        {run.message && <Typography as="p" size="xxs" color="muted" margin="none">{run.message}</Typography>}
                                         <ButtonGroup size="xs" spaced selectable={false} justify="start">
-                                            <Button size="xs" flat onClick={() => copyAnswer(run.final)}><Icon name="FiCopy" size="xs" />Copy</Button>
+                                            <Button size="xs" flat disabled={!run.final} onClick={() => copyAnswer(run.final)}><Icon name="FiCopy" size="xs" />Copy</Button>
                                             <Button size="xs" flat onClick={() => info('In the real Arena this saves the project to My files as a .flow file, with the answer beside it.')}><Icon name="FiSave" size="xs" />Save to my files</Button>
                                         </ButtonGroup>
                                     </Container>
@@ -1158,13 +1224,10 @@ ${ask}` }, {
                                     <Icon name="FiFileText" size="xs" />Answer
                                 </Button>
                             )}
-                            <Button size="xs" flat genieTrigger="click" genie={genie('420px', <RunsView runs={project.runs} />)} title="Every run of this project">
-                                <Icon name="FiClock" size="xs" />Runs{project.runs.length ? ` (${project.runs.length})` : ''}
+                            <Button size="xs" flat genieTrigger="click" genie={genie('420px', <RunsView runs={runs} />)} title="Every run of this project">
+                                <Icon name="FiClock" size="xs" />Runs{runs.length ? ` (${runs.length})` : ''}
                             </Button>
-                            <Button size="xs" flat genieTrigger="click" genie={genie('320px', <SettingsForm settings={settings} onChange={(change) => setSettings((now) => ({ ...now, ...change }))} />)} title="Run settings">
-                                <Icon name="FiSliders" size="xs" />
-                            </Button>
-                            <Button size="xs" flat onClick={() => { const fresh = newProject(); setProjects((current) => [fresh, ...current]); setOpenId(fresh.id); }} title="New project"><Icon name="FiPlus" size="xs" /></Button>
+                            <Button size="xs" flat onClick={create} title="New project"><Icon name="FiPlus" size="xs" /></Button>
                         </Card>
                     </FlowPanel>
                 </Flow>
@@ -1190,6 +1253,10 @@ ${ask}` }, {
                         onSend={send}
                         onStop={stopMaster}
                         onFull={() => warning(`The master model holds at most ${MAX_SKILLS} skills. Take one off to add another.`)}
+                        run={run}
+                        running={running}
+                        steps={steps}
+                        onNote={addNote}
                     />
                 </Pop>
             )}

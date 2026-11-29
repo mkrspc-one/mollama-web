@@ -72,10 +72,12 @@ export const ActivityProvider = ({ children }) => {
         });
         const stopChats = appService.onNotification('chat:changed', (detail) => window.dispatchEvent(new CustomEvent('mollama-chat-changed', { detail: detail || {} })));
         const stopTools = appService.onNotification('tools:changed', () => window.dispatchEvent(new CustomEvent('mollama-tools-changed')));
+        const stopArena = appService.onNotification('arena:run', (detail) => window.dispatchEvent(new CustomEvent('mollama-arena-run', { detail: detail || {} })));
         const timer = setInterval(() => {
             if (!document.hidden) refresh();
         }, 60000);
         return () => {
+            stopArena();
             stopListening();
             stopDownloads();
             stopDevices();
@@ -654,6 +656,19 @@ export const fileService = {
     save: (folder, name, content) => api.post('/files/save', { folder, name, content }, { timeout: 120000 }),
     saveAddress: (folder, name, url) => api.post('/files/save-address', { folder, name, url }, { timeout: 180000 }),
     remote: (url) => api.get('/files/remote', { params: { url }, responseType: 'blob', timeout: 120000 })
+};
+
+export const arenaService = {
+    projects: () => api.get('/arena/projects'),
+    create: (body) => api.post('/arena/projects', body),
+    project: (id) => api.get(`/arena/projects/${id}`),
+    update: (id, body) => api.patch(`/arena/projects/${id}`, body),
+    remove: (id) => api.delete(`/arena/projects/${id}`),
+    runs: (projectId) => api.get(`/arena/projects/${projectId}/runs`),
+    start: (projectId, task) => api.post(`/arena/projects/${projectId}/runs`, task ? { task } : {}),
+    run: (id) => api.get(`/arena/runs/${id}`),
+    stop: (id, now = false) => api.post(`/arena/runs/${id}/stop`, now ? { now: true } : {}),
+    note: (id, text) => api.post(`/arena/runs/${id}/notes`, { text })
 };
 
 export const downloadText = (fileName, content) => {

@@ -249,6 +249,8 @@ const ResizeFrame = ({ visible, minWidth, minHeight }) => (visible ? (
 ) : null);
 const FLOW_DETAIL_KEY = /^[a-z_][\w-]*$/;
 const FLOW_DROPPED_KEY = /^(style|class|classname|on(click|dblclick|load|error|focus|blur|change|submit|input|mouse\w+|key\w+|pointer\w+|touch\w+))$/;
+const FLOW_EDGE_KEYS = ['id', 'source', 'target', 'label', 'color', 'type', 'animated', 'dashed', 'arrow', 'start', 'width', 'from', 'to', 'at', 'bend', 'corner', 'labelsize', 'labelbg'];
+const edgeDetailsOf = (props) => Object.fromEntries(Object.entries(props).filter(([key]) => !FLOW_EDGE_KEYS.includes(key) && FLOW_DETAIL_KEY.test(key) && !FLOW_DROPPED_KEY.test(key)));
 
 const unescapeFlow = (value) => String(value)
   .replace(/&quot;/g, '"').replace(/&#39;/g, "'").replace(/&lt;/g, '<').replace(/&gt;/g, '>').replace(/&#10;/g, '\n').replace(/&amp;/g, '&');
@@ -688,6 +690,7 @@ export const parseFlow = (text) => {
     const start = String(props.start ?? '').toLowerCase();
     const toGroup = groupIds.has(props.target);
     const side = oneOf(props.to, FLOW_SIDES) || 'left';
+    const details = toGroup ? {} : edgeDetailsOf(props);
     return {
       id: `edge-${index}`,
       source: props.source,
@@ -702,6 +705,7 @@ export const parseFlow = (text) => {
         ...(flowNumber(props.bend) !== null ? { bend: Math.min(Math.max(flowNumber(props.bend), 0), 100) / 100 } : {}),
         ...(flowNumber(props.corner) !== null ? { corner: Math.min(Math.max(flowNumber(props.corner), 0), 40) } : {}),
         ...(FLOW_LABEL_PX[props.labelsize] ? { labelSize: props.labelsize } : {}),
+        ...(Object.keys(details).length > 0 ? { details } : {}),
         ...(toGroup ? { side, along: Math.min(Math.max(flowNumber(props.at) ?? 50, 0), 100) / 100, line: oneOf(props.type, FLOW_EDGE_TYPES) || 'step', follow: props.color === undefined } : {})
       },
       style: { strokeWidth: Math.min(Math.max(flowNumber(props.width) ?? 2, 1), 10), ...(props.dashed === 'true' && props.animated !== 'true' ? { strokeDasharray: FLOW_DASHES } : {}) },
@@ -779,7 +783,8 @@ export const writeFlow = (nodes = [], edges = [], { positions = true } = {}) => 
       ['bend', edge.data?.bend !== undefined && Math.round(edge.data.bend * 100) !== 25 ? Math.round(edge.data.bend * 100) : null],
       ['corner', edge.data?.corner !== undefined && edge.data.corner !== 5 ? edge.data.corner : null],
       ['labelsize', FLOW_LABEL_PX[edge.data?.labelSize] ? edge.data.labelSize : null],
-      ['labelbg', edge.labelShowBg === false ? 'false' : null]
+      ['labelbg', edge.labelShowBg === false ? 'false' : null],
+      ...(member ? [] : Object.entries(edge.data?.details || {}).filter(([key]) => !FLOW_EDGE_KEYS.includes(key) && FLOW_DETAIL_KEY.test(key)))
     ]));
   }
   return `<Flow>\n${lines.join('\n')}${lines.length ? '\n' : ''}</Flow>\n`;
@@ -1212,6 +1217,9 @@ const FlowCanvas = forwardRef(({
   stepFields = null,
   // Anything more to show for a step in its double-click editor: (node) => content.
   stepPanel = null,
+  // Settings a connector carries, shown first in its editor and kept in its details in the flow text, as fields like
+  // stepFields' (text, select, number or switch), or a function (details, edge) => fields.
+  connectorFields = null,
   // How steps look right now, drawn over them and never written into the flow text or its history:
   // { [id]: { color, details, moving } }, where moving animates the connectors arriving at that step.
   stepLooks = null,
@@ -1587,7 +1595,8 @@ const FlowCanvas = forwardRef(({
       bend: Math.round((edge.data?.bend ?? 0.25) * 100),
       corner: edge.data?.corner ?? 5,
       labelSize: edge.data?.labelSize || 'sm',
-      labelBg: edge.labelShowBg !== false
+      labelBg: edge.labelShowBg !== false,
+      details: { ...(edge.data?.details || {}) }
     });
     setNodeEditor(null);
   }, [readOnly]);
@@ -1675,6 +1684,7 @@ const FlowCanvas = forwardRef(({
                 bend: Math.min(Math.max(edgeEditor.bend ?? 25, 0), 100) / 100,
                 corner: Math.min(Math.max(edgeEditor.corner ?? 5, 0), 40),
                 labelSize: edgeEditor.labelSize,
+                ...(edgeEditor.details && Object.keys(edgeEditor.details).length > 0 ? { details: edgeEditor.details } : { details: undefined }),
                 ...(e.type === 'member' ? { side: edgeEditor.to, line: edgeEditor.type, follow: edgeEditor.color === 'group' } : {})
               },
               labelStyle: FLOW_LABEL_PX[edgeEditor.labelSize] ? { fontSize: FLOW_LABEL_PX[edgeEditor.labelSize] } : undefined,
@@ -2407,17 +2417,29 @@ const FlowCanvas = forwardRef(({
 
       {/* Connector editor */}
       <Genie visible={Boolean(edgeEditor)} triggerRef={edgeAnchorRef} onClose={() => setEdgeEditor(null)} variant="menu" animation="scale" layout="flex-column" padding="sm" width="300px">
-        {edgeEditor && (
+        {edgeEditor && (() => {
+          const edge = edges.find((one) => one.id === edgeEditor.edgeId);
+          const own = edgeEditor.member || !connectorFields ? [] : (typeof connectorFields === 'function' ? connectorFields(edgeEditor.details || {}, edge) : connectorFields) || [];
+          const ownKeys = new Set(own.map((field) => field.key));
+          const ownValues = Object.fromEntries(own.map((field) => [field.key, field.type === 'switch' ? edgeEditor.details?.[field.key] === 'true' : edgeEditor.details?.[field.key] ?? '']));
+          return (
           <FlowForm
             title="Connector"
-            values={edgeEditor}
+            values={{ ...edgeEditor, ...ownValues }}
             onChange={(key, value) => {
-              const next = { ...edgeEditor, [key]: value };
+              const details = { ...(edgeEditor.details || {}) };
+              if (ownKeys.has(key)) {
+                const text = value === true ? 'true' : value === false || value === null || value === undefined ? '' : String(value);
+                if (text) details[key] = text;
+                else delete details[key];
+              }
+              const next = ownKeys.has(key) ? { ...edgeEditor, details } : { ...edgeEditor, [key]: value };
               setEdgeEditor(next);
               applyEdge(next);
             }}
             onDone={() => setEdgeEditor(null)}
             fields={[
+              ...own,
               { key: 'label', label: 'Label', type: 'text', wide: true, lines: 2 },
               { key: 'color', label: 'Colour', type: 'select', options: edgeEditor.member ? [{ value: 'group', label: 'Same as the group' }, ...COLOR_OPTIONS] : COLOR_OPTIONS },
               { key: 'strokeWidth', label: 'Width', type: 'number', least: 1, most: 10 },
@@ -2433,7 +2455,8 @@ const FlowCanvas = forwardRef(({
               { key: 'labelBg', label: 'Label background', type: 'switch', wide: !['default', 'smoothstep'].includes(edgeEditor.type) }
             ]}
           />
-        )}
+          );
+        })()}
       </Genie>
 
       <FlowLock.Provider value={readOnly}>
