@@ -690,6 +690,7 @@ export const arenaService = {
     estimate: (projectId) => api.get(`/arena/projects/${projectId}/estimate`),
     start: (projectId, body) => api.post(`/arena/projects/${projectId}/runs`, typeof body === 'string' ? { task: body } : body || {}),
     file: (id, name) => api.get(`/arena/runs/${id}/files`, { params: { name } }),
+    saveFile: (id, name) => api.post(`/arena/runs/${id}/files/save`, { name }, { timeout: 120000 }),
     answer: (id, step, body) => api.post(`/arena/runs/${id}/steps/${step}/answer`, body),
     replay: (id, step, body) => api.post(`/arena/runs/${id}/steps/${step}/replay`, body),
     undo: (id, n) => api.post(`/arena/runs/${id}/changes/${n}/undo`, {}),

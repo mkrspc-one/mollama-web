@@ -1016,6 +1016,11 @@ const EditableNode = ({ data, id, selected, width }) => {
           <QuickBar id={id} items={['edit', 'settings']} />
         </NodeToolbar>
       )}
+      {data.tip && (
+        <NodeToolbar isVisible={Boolean(selected)} position={Position.Top}>
+          <div className="flow-quickbar nodrag nopan" role="note"><Typography size="xxs">{data.tip}</Typography></div>
+        </NodeToolbar>
+      )}
       {FLOW_SIDES.map((side) => (
         <Handle key={side} type="source" position={side} id={side}>
           <svg className="flow-handle-dot" viewBox="0 0 10 10" aria-hidden="true"><circle cx="5" cy="5" r="3.5" /></svg>
@@ -1029,6 +1034,7 @@ const EditableNode = ({ data, id, selected, width }) => {
         data-font-size={fontSize}
         data-font-weight={fontWeight}
         data-text-align={textAlign}
+        title={data.tip || undefined}
         style={chosen ? { minWidth: chosen.width, maxWidth: wide ? 'none' : chosen.width, minHeight: chosen.height || undefined } : undefined}
       >
         <div className="flow-node-geometry" aria-hidden="true" />
@@ -1228,8 +1234,12 @@ const FlowCanvas = forwardRef(({
   // or a function (details, group) => fields.
   groupFields = null,
   // How steps look right now, drawn over them and never written into the flow text or its history:
-  // { [id]: { color, details, moving } }, where moving animates the connectors arriving at that step.
+  // { [id]: { color, details, moving, tip } }, where moving animates the connectors arriving at that step and tip is
+  // said when the step is pointed at or selected.
   stepLooks = null,
+  // How connectors look right now, drawn over them like stepLooks and never written:
+  // { ['source>target']: { color, moving, label } }.
+  connectorLooks = null,
   // Shown in the middle of the canvas while it has no steps or groups: text, or content of the page's own.
   empty = null,
   viewKey = null,
@@ -1720,7 +1730,7 @@ const FlowCanvas = forwardRef(({
       const look = stepLooks?.[node.id];
       return {
         ...node,
-        ...(look ? { data: { ...node.data, ...(look.color ? { color: look.color } : {}), details: { ...(node.data?.details || {}), ...(look.details || {}) } } } : {}),
+        ...(look ? { data: { ...node.data, ...(look.color ? { color: look.color } : {}), ...(look.tip ? { tip: look.tip } : {}), details: { ...(node.data?.details || {}), ...(look.details || {}) } } } : {}),
         ariaLabel: `${node.type === 'group' ? 'Group' : 'Step'}: ${node.data?.label || node.id}`,
         hidden: shut.has(node.parentId),
         className: classes || undefined,
@@ -1733,9 +1743,11 @@ const FlowCanvas = forwardRef(({
     const names = new Map(shownNodes.map((node) => [node.id, node.data?.label || node.id]));
     const gone = new Set(shownNodes.filter((node) => node.hidden).map((node) => node.id));
     const tint = new Map(shownNodes.filter((node) => node.type === 'group').map((node) => [node.id, resolveColorToken(node.data?.color, 'neutral')]));
-    const drawn = edges.map((edge) => ({
+    const drawn = edges.map((edge) => [edge, connectorLooks?.[`${edge.source}>${edge.target}`]]).map(([edge, look]) => ({
       ...edge,
-      ...(stepLooks?.[edge.target]?.moving ? { animated: true } : {}),
+      ...(stepLooks?.[edge.target]?.moving || look?.moving ? { animated: true } : {}),
+      ...(look?.color ? { data: { ...edge.data, color: resolveColorToken(look.color, DEFAULT_EDGE_COLOR_TOKEN) } } : {}),
+      ...(look?.label ? { label: typeof edge.label === 'string' && edge.label ? `${edge.label} · ${look.label}` : look.label } : {}),
       ariaLabel: `Connector from ${names.get(edge.source)} to ${names.get(edge.target)}`,
       hidden: gone.has(edge.source) || gone.has(edge.target)
     }));
@@ -1779,7 +1791,7 @@ const FlowCanvas = forwardRef(({
       }));
     }
     return [...lines, ...drawn];
-  }, [edges, shownNodes, memberPicked, stepLooks]);
+  }, [edges, shownNodes, memberPicked, stepLooks, connectorLooks]);
 
   // A connector cannot join a box to itself, repeat one that is already there, or break a rule the page gives.
   const validConnection = useCallback((link) => (
@@ -2377,7 +2389,7 @@ const FlowCanvas = forwardRef(({
         ref={writerAnchorRef}
         style={{ position: 'absolute', left: `${writer?.x ?? 0}px`, top: `${writer?.y ?? 0}px`, width: 0, height: 0, pointerEvents: 'none' }}
       />
-      <Genie visible={Boolean(writer)} triggerRef={writerAnchorRef} onClose={saveWriter} closeOnClickOutside={false} variant="menu" animation="scale" layout="flex-column" padding="xs" width="fit-content" minWidth={writer?.details ? '540px' : '380px'} maxWidth="94vw">
+      <Genie visible={Boolean(writer)} triggerRef={writerAnchorRef} onClose={saveWriter} closeOnClickOutside={false} variant="menu" animation="scale" layout="flex-column" padding="xs" width="fit-content" minWidth={writer?.details ? 'min(540px, 94vw)' : 'min(380px, 94vw)'} maxWidth="94vw">
         {writer && (
           <Container ref={writerBoxRef} layout="flex-column" gap="sm" padding="none" width="100%" maxWidth="720px">
             {writer.readOnly ? (
