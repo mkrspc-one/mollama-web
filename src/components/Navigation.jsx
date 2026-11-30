@@ -368,7 +368,7 @@ export const Navigation = ({
                                         <Container padding="none" flexFill minWidth="0">
                                             <Typography size="xs" weight="semibold" truncate>{reply.title}</Typography>
                                         </Container>
-                                        <Button size="xxs" variant="ghost" title="Open this chat" aria-label={`Open ${reply.title}`} onClick={() => handleNavigation(`/chat/${reply.chatId}`)}>
+                                        <Button size="xxs" variant="ghost" title="Open this chat" aria-label={`Open ${reply.title}`} onClick={() => handleNavigation(reply.path || `/chat/${reply.chatId}`)}>
                                             <Icon name="FiArrowRight" />Open
                                         </Button>
                                         <Button size="xxs" variant="ghost" color="error" onClick={() => activity.stopReply(reply.chatId)}>Stop</Button>

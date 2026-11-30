@@ -88,7 +88,36 @@ export const Row = ({ icon, iconColor = 'primary', label, title, size = 'xs', co
     </Container>
 );
 
-export const Pop = ({ label, icon, endIcon = null, mark = null, open, onOpen, onClose, width = '320px', tall = false, fab = false, iconOnly = false, iconEnd = false, children, ...button }) => {
+// A list item's own actions (a chat's, an Arena project's), behind a button on its row, so any item can be renamed,
+// saved or deleted without opening it first. actions: [icon, label, act, color, disabled].
+export const ItemActions = ({ title, onRename, actions, disabled = false }) => {
+    const [name, setName] = useState(title);
+    const changed = name.trim() && name.trim() !== title;
+    return (
+        // Clicks inside stay here, so the row under the button does not open the item.
+        <Container layout="flex-column" gap="xs" padding="none" width="100%" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
+            {onRename && (
+                <Container layout="flex" wrap={false} align="end" gap="xs" padding="none" width="100%">
+                    <Input label="Name" size="sm" width="100%" maxLength={120} value={name} disabled={disabled} onChange={(event) => setName(event.target.value)} onKeyDown={(event) => event.key === 'Enter' && changed && onRename(name.trim())} />
+                    <Button size="sm" disabled={disabled || !changed} onClick={() => onRename(name.trim())}>Rename</Button>
+                </Container>
+            )}
+            {actions.map(([icon, label, act, color, off]) => (
+                <Button key={label} size="sm" variant="ghost" color={color || 'primary'} align="start" width="100%" disabled={disabled || off} onClick={act}><Icon name={icon} size="xs" />{label}</Button>
+            ))}
+        </Container>
+    );
+};
+
+export const ItemMenu = ({ label, children }) => (
+    <Container padding="none" onClick={(event) => event.stopPropagation()} onKeyDown={(event) => event.stopPropagation()}>
+        <Button size="xxs" variant="ghost" genieTrigger="click" genie={{ trigger: 'click', width: '300px', padding: 'sm', content: children }} title={label} aria-label={label}>
+            <Icon name="FiMoreHorizontal" size="xs" />
+        </Button>
+    </Container>
+);
+
+export const Pop = ({ label, icon, endIcon = null, mark = null, open, onOpen, onClose, width = '320px', tall = false, fill = false, fab = false, iconOnly = false, iconEnd = false, children, ...button }) => {
     const trigger = useRef(null);
     const closedAt = useRef(0);
     const close = useCallback(() => {
@@ -115,9 +144,10 @@ export const Pop = ({ label, icon, endIcon = null, mark = null, open, onOpen, on
                 </Button>
             )}
             {createPortal(
-                <Genie key={width} visible={open} onClose={close} triggerRef={trigger} variant="popover" width={width} maxWidth="94vw" maxHeight={tall ? '88vh' : '72vh'} padding="xs">
+                <Genie key={width} visible={open} onClose={close} triggerRef={trigger} variant="popover" width={width} maxWidth="94vw" maxHeight={tall ? '88vh' : '72vh'} padding="xs" layout={fill ? 'flex-column' : 'block'}>
                     {open && (
-                        <Container layout="flex-column" wrap={false} gap="sm" padding="sm" width="100%" maxHeight={tall ? '82vh' : '66vh'} overflow="auto">
+                        // With fill the content takes the card's whole height, so a resized card keeps its last part at the bottom.
+                        <Container layout="flex-column" wrap={false} gap="sm" padding="sm" width="100%" maxHeight={fill ? null : tall ? '82vh' : '66vh'} minHeight={fill ? '0' : null} flexFill={fill} overflow="auto">
                             {children}
                         </Container>
                     )}
@@ -1675,7 +1705,7 @@ const ToolStep = ({ step, text }) => {
     );
 };
 
-const Steps = ({ steps, live = false }) => {
+export const Steps = ({ steps, live = false }) => {
     const failed = steps.filter((step) => step.failed).length;
     // Steps that read the same, one after another, are one line with how many there were.
     const groups = steps.reduce((all, step, index) => {
@@ -1770,7 +1800,7 @@ const NotesView = ({ notes }) => (
     </Container>
 );
 
-const Thinking = ({ text, startOpen = false }) => (
+export const Thinking = ({ text, startOpen = false }) => (
     <Fold icon="FiCpu" label="Thinking" startOpen={startOpen}>
         <Typography size="xs" color="muted">{text}</Typography>
     </Fold>
@@ -2104,7 +2134,6 @@ const ChatPage = () => {
     const [working, setWorking] = useState(null);
     const [draftSetup, setDraftSetup] = useState(emptySetup);
     const [draftModel, setDraftModel] = useState(null);
-    const [draftTitle, setDraftTitle] = useState('');
     const [exportFile, setExportFile] = useState(null);
     const [wide, setWide] = useState(() => window.innerWidth > 900);
 
@@ -2828,35 +2857,37 @@ const ChatPage = () => {
         }
     };
 
-    const rename = async () => {
-        const title = draftTitle.trim();
+    // Each acts on the chat it is given, whichever is open.
+    const rename = async (target, title) => {
         if (!title) return;
-        closePop();
         try {
-            setChat((await chatService.update(chat.id, { title })).chat);
+            const renamed = (await chatService.update(target.id, { title })).chat;
+            if (target.id === chat?.id) setChat(renamed);
             loadChats(search);
         } catch (error) {
             notifyError(describeError(error, 'The chat could not be renamed.'));
         }
     };
 
-    const removeChat = async () => {
+    const removeChat = async (target) => {
         closePop();
-        if (!(await confirm(`Delete "${chat.title}"? Its messages and attached documents are removed for good.`, { confirmLabel: 'Delete', color: 'error' }))) return;
+        if (!(await confirm(`Delete "${target.title}"? Its messages and attached documents are removed for good.`, { confirmLabel: 'Delete', color: 'error' }))) return;
         try {
-            await chatService.remove(chat.id);
-            seen.opened.delete(chat.id);
-            setChat(null);
-            navigate('/chat', { replace: true });
+            await chatService.remove(target.id);
+            seen.opened.delete(target.id);
+            if (target.id === chat?.id) {
+                setChat(null);
+                navigate('/chat', { replace: true });
+            }
             loadChats(search);
         } catch (error) {
             notifyError(describeError(error, 'The chat could not be deleted.'));
         }
     };
 
-    const exportAs = async (format, toFiles = false) => {
+    const exportAs = async (target, format, toFiles = false) => {
         try {
-            const result = await chatService.exportChat(chat.id, format);
+            const result = await chatService.exportChat(target.id, format);
             if (toFiles) {
                 setExportFile(result);
                 setView('files');
@@ -2938,10 +2969,29 @@ const ChatPage = () => {
                 <Input type="search" placeholder="Search by title" value={search} onChange={(event) => setSearch(event.target.value)} width="100%" size="sm" />
             )}
             {chatsRead && chats.length === 0 && <Typography size="xs" color="muted">{search ? 'No chat has that title.' : 'Your chats appear here.'}</Typography>}
-            <Container layout="flex-column" wrap={false} gap="xs" padding="none" width="100%" maxHeight="42vh" overflow="auto">
-                {chats.map((item) => (
-                    <Row key={item.id} label={item.title} selected={item.id === chat?.id} onClick={() => openChat(item.id)} />
-                ))}
+            <Container layout="flex-column" wrap={false} gap="xs" padding="none" width="100%" flexFill minHeight="0" overflow="auto">
+                {chats.map((item) => {
+                    // The open chat's own reply holds its actions until it has finished.
+                    const held = busy && item.id === chat?.id;
+                    return (
+                        <Row key={item.id} label={item.title} selected={item.id === chat?.id} onClick={() => openChat(item.id)}>
+                            <ItemMenu label={`Actions for ${item.title}`}>
+                                <ItemActions
+                                    title={item.title}
+                                    disabled={held}
+                                    onRename={(title) => rename(item, title)}
+                                    actions={[
+                                        ['FiDownload', 'Download as Markdown', () => exportAs(item, 'markdown')],
+                                        ['FiDownload', 'Download as JSONL', () => exportAs(item, 'jsonl')],
+                                        ['FiHardDrive', 'Save Markdown to my files', () => exportAs(item, 'markdown', true)],
+                                        ['FiHardDrive', 'Save JSONL to my files', () => exportAs(item, 'jsonl', true)],
+                                        ['FiTrash2', 'Delete chat', () => removeChat(item), 'error']
+                                    ]}
+                                />
+                            </ItemMenu>
+                        </Row>
+                    );
+                })}
             </Container>
         </>
     );
@@ -2975,53 +3025,17 @@ const ChatPage = () => {
                 title="Chats"
                 aria-label="Chats"
                 open={pop === 'chats'}
-                onOpen={() => { setDraftTitle(chat?.title || ''); openPop('chats'); }}
+                onOpen={() => openPop('chats')}
                 onClose={closePop}
                 width={view === 'files' ? '440px' : '320px'}
                 tall
+                fill
             >
-                {view === 'rename' && (
-                    <>
-                        <Input
-                            label="Chat name"
-                            size="sm"
-                            width="100%"
-                            maxLength={120}
-                            value={draftTitle}
-                            onChange={(event) => setDraftTitle(event.target.value)}
-                            onKeyDown={(event) => event.key === 'Enter' && rename()}
-                        />
-                        <Container layout="flex" justify="end" gap="xs" padding="none" width="100%">
-                            <Button size="sm" variant="ghost" onClick={() => setView('main')}>Back</Button>
-                            <Button size="sm" disabled={!draftTitle.trim()} onClick={rename}>Save</Button>
-                        </Container>
-                    </>
-                )}
                 {view === 'files' && <FileBrowser mode="save" onPick={saveExport} onBack={() => setView('main')} />}
-                {view === 'main' && (
+                {view !== 'files' && (
                     <>
                         <Button width="100%" onClick={newChat} {...guide.tip('chat.new')}><Icon name="FiPlus" size="xs" />New chat</Button>
                         {chatList}
-                        {chat && (
-                            <>
-                                <Divider />
-                                <Container layout="flex-column" gap="none" padding="none" width="100%">
-                                    <Typography size="xxs" color="muted" weight="semibold">This chat</Typography>
-                                    {[
-                                        ['FiEdit', 'Rename', () => setView('rename')],
-                                        ...(chat.messages.length > 0 ? [
-                                            ['FiDownload', 'Download as Markdown', () => exportAs('markdown')],
-                                            ['FiDownload', 'Download as JSONL', () => exportAs('jsonl')],
-                                            ['FiHardDrive', 'Save Markdown to my files', () => exportAs('markdown', true)],
-                                            ['FiHardDrive', 'Save JSONL to my files', () => exportAs('jsonl', true)]
-                                        ] : []),
-                                        ['FiTrash2', 'Delete chat', removeChat, 'error']
-                                    ].map(([icon, label, act, color]) => (
-                                        <Button key={label} size="sm" variant="ghost" color={color || 'primary'} align="start" width="100%" disabled={busy} title={busy ? 'Available when the reply has finished' : label} onClick={act}><Icon name={icon} size="xs" />{label}</Button>
-                                    ))}
-                                </Container>
-                            </>
-                        )}
                     </>
                 )}
             </Pop>

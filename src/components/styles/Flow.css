@@ -162,6 +162,41 @@
   padding: 0 6px;
 }
 
+/* A note about a problem: glass tinted with the error colour */
+.flow-quickbar.flow-quickbar-alert {
+  background: color-mix(in srgb, var(--error-color) 18%, var(--surface-color, var(--background-color)));
+  border: 1px solid var(--error-color);
+  box-shadow: 0 2px 8px rgba(0, 0, 0, 0.12);
+  padding: 4px 8px;
+  max-width: 320px;
+}
+
+/* A box with a problem carries a mark at its top left, just outside its edge, whether or not it is selected */
+.flow-node-alert {
+  position: absolute;
+  top: -11px;
+  left: -11px;
+  z-index: 3;
+  width: 22px;
+  height: 22px;
+  border-radius: 50%;
+  box-sizing: border-box;
+  display: grid;
+  place-items: center;
+  padding: 0;
+  line-height: 0;
+  background: color-mix(in srgb, var(--error-color) 18%, var(--surface-color, var(--background-color)));
+  border: 1px solid var(--error-color);
+  color: var(--error-color);
+}
+
+.flow-node-alert .themed-icon,
+.flow-node-alert svg {
+  display: block;
+  margin: 0;
+  color: inherit;
+}
+
 .flow-quickbar .button.themed-button .themed-icon {
   margin: 0;
 }

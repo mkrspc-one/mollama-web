@@ -1018,7 +1018,7 @@ const EditableNode = ({ data, id, selected, width }) => {
       )}
       {data.tip && (
         <NodeToolbar isVisible={Boolean(selected)} position={Position.Top}>
-          <div className="flow-quickbar nodrag nopan" role="note"><Typography size="xxs">{data.tip}</Typography></div>
+          <div className={`flow-quickbar nodrag nopan${data.alert ? ' flow-quickbar-alert' : ''}`} role="note"><Typography size="xxs">{data.tip}</Typography></div>
         </NodeToolbar>
       )}
       {FLOW_SIDES.map((side) => (
@@ -1038,6 +1038,11 @@ const EditableNode = ({ data, id, selected, width }) => {
         style={chosen ? { minWidth: chosen.width, maxWidth: wide ? 'none' : chosen.width, minHeight: chosen.height || undefined } : undefined}
       >
         <div className="flow-node-geometry" aria-hidden="true" />
+        {data.alert && (
+          <div className="flow-node-alert" role="img" aria-label={data.tip || 'This box has a problem'}>
+            <Icon name="FiAlertOctagon" size="xs" />
+          </div>
+        )}
         <div className="flow-node-label"><FlowMarkdown text={data.label} /></div>
         {shownFields.length > 0 && (
           <div className="flow-node-fields">
@@ -1234,8 +1239,8 @@ const FlowCanvas = forwardRef(({
   // or a function (details, group) => fields.
   groupFields = null,
   // How steps look right now, drawn over them and never written into the flow text or its history:
-  // { [id]: { color, details, moving, tip } }, where moving animates the connectors arriving at that step and tip is
-  // said when the step is pointed at or selected.
+  // { [id]: { color, details, moving, tip, alert } }, where moving animates the connectors arriving at that step, tip is
+  // said when the step is pointed at or selected, and alert marks it with an error sign at its top left, always shown.
   stepLooks = null,
   // How connectors look right now, drawn over them like stepLooks and never written:
   // { ['source>target']: { color, moving, label } }.
@@ -1730,7 +1735,7 @@ const FlowCanvas = forwardRef(({
       const look = stepLooks?.[node.id];
       return {
         ...node,
-        ...(look ? { data: { ...node.data, ...(look.color ? { color: look.color } : {}), ...(look.tip ? { tip: look.tip } : {}), details: { ...(node.data?.details || {}), ...(look.details || {}) } } } : {}),
+        ...(look ? { data: { ...node.data, ...(look.color ? { color: look.color } : {}), ...(look.tip ? { tip: look.tip } : {}), ...(look.alert ? { alert: true } : {}), details: { ...(node.data?.details || {}), ...(look.details || {}) } } } : {}),
         ariaLabel: `${node.type === 'group' ? 'Group' : 'Step'}: ${node.data?.label || node.id}`,
         hidden: shut.has(node.parentId),
         className: classes || undefined,

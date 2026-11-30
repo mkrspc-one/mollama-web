@@ -5,7 +5,7 @@ import { useSearchParams } from 'react-router-dom';
 import { useNotification } from '@contexts/NotificationContext';
 import { useAuth } from '@contexts/AuthContext';
 import { arenaService, chatService, deviceService, fileService, modelService, pickerMemory, skillService, describeError } from '../client/ai.client';
-import { AttachPop, CHAT_FILES, FileBrowser, Markdown, MessageBox, ModelPicker, Pop, Row, SkillTable, usesTools } from './ChatPage';
+import { AttachPop, CHAT_FILES, FileBrowser, ItemActions, ItemMenu, Markdown, MessageBox, ModelPicker, Pop, Row, SkillTable, Steps, Thinking, usesTools } from './ChatPage';
 import { MemoryManager, ModelBadges } from './ModelsPage';
 
 // Arena page: projects and runs live on the server, which runs the steps; the page edits the plan and shows the run as it changes.
@@ -91,7 +91,8 @@ const readSteps = (text) => {
             code: details.code || '',
             offline: details.offline || '',
             wait: details.wait || '',
-            after: edges.filter((edge) => edge.target === entry.id).map((edge) => edge.source)
+            after: edges.filter((edge) => edge.target === entry.id).map((edge) => edge.source),
+            group: entry.parentId || ''
         };
     });
 };
@@ -255,7 +256,8 @@ const checkPlan = (steps, pickers) => {
         const model = pickers.modelOf(step.device, step.model);
         const loaded = pickers.models[step.device]?.loaded;
         if (!step.instructions || step.instructions === 'New step') add(step.id, 'Write what this step should do.');
-        if (!roleOf(step.role)) add(step.id, 'Choose a role.');
+        if (step.role === 'group') add(step.id, 'This box is marked as a group, but a group is a frame around steps: draw a group, put its steps inside it, and give this box a step\'s role or remove it.');
+        else if (!roleOf(step.role)) add(step.id, 'Choose a role.');
         if (step.acts === 'checkpoint') { /* a checkpoint waits for the person and needs no model */ }
         else if (step.acts === 'program') { if (!step.code.trim() && step.after.length === 0) add(step.id, 'Write its program, or connect a step that writes one into it.'); }
         else if (!step.model) add(step.id, 'Choose a model.');
@@ -268,6 +270,9 @@ const checkPlan = (steps, pickers) => {
         if (step.after.includes(step.id)) add(step.id, 'This step waits on itself.');
     }
     if (!steps.some((step) => makes(step.acts))) problems.plan = ['Add a step that does the work.'];
+    // In a plan with connectors, a step with none and no group is almost always one the drawing left behind.
+    const linked = new Set(steps.flatMap((step) => (step.after.length ? [step.id, ...step.after] : [])));
+    if (linked.size > 0) for (const step of steps) if (!linked.has(step.id) && !step.group) add(step.id, 'Nothing leads into or out of this step: connect it, or put it in the group whose work it is.');
     const state = {};
     const visit = (id, path) => {
         if (state[id] === 'done') return;
@@ -452,7 +457,13 @@ const placesIn = (text) => {
         placed: new Map(boxes.filter((box) => box.x !== undefined && box.y !== undefined).map((box) => [box.id, { x: Number(box.x), y: Number(box.y) }]))
     };
 };
-const saidText = (text) => String(text || '').replace(/```[a-z]*\s*(<Flow[\s>][\s\S]*?<\/Flow>)\s*```/gi, '$1').replace(FLOW_BLOCK, '').replace(/\n{3,}/g, '\n\n').trim();
+// What the master says, without the plan: the drawing goes to the canvas only, however it was written (bare, in any
+// code fence, or still being written or cut off with no </Flow>), and a fence left empty goes with it.
+const saidText = (text) => String(text || '')
+    .replace(/(```[a-z]*\s*)?<Flow[\s>][\s\S]*?<\/Flow>(\s*```)?/gi, '')
+    .replace(/(```[a-z]*\s*)?<Flow[\s>][\s\S]*$/i, '')
+    .replace(/\n{3,}/g, '\n\n')
+    .trim();
 
 const when = (iso) => (iso ? new Date(iso).toLocaleString([], { day: 'numeric', month: 'short', hour: '2-digit', minute: '2-digit' }) : '');
 
@@ -666,12 +677,12 @@ const MasterChat = ({ project, writing, live, locked, attached, onAttach, onRemo
         setWords('');
     };
     return (
-        <Container layout="flex-column" gap="sm" padding="none" width="100%">
-            {(project.messages.length > 0 || writing) && (
-                <Container layout="flex-column" gap="sm" padding="none" width="100%" maxHeight="40vh" overflow="auto">
+        <Container layout="flex-column" wrap={false} gap="sm" padding="none" width="100%" flexFill minHeight="0">
+            <Container layout="flex-column" wrap={false} gap="sm" padding="none" width="100%" flexFill minHeight="0" overflow="auto">
                     {project.messages.map((message, index) => {
                         if (message.from === 'edit') return <Typography key={index} size="xxs" color="muted">{`You changed the canvas: ${message.text}`}</Typography>;
                         if (message.from === 'error') return <Typography key={index} size="xxs" color="error">{message.text}</Typography>;
+                        if (message.from === 'note') return <Typography key={index} size="xxs" color="muted">{message.text}</Typography>;
                         if (message.from === 'person') {
                             return (
                                 <Container key={index} layout="flex-column" padding="none" width="100%" align="end">
@@ -689,13 +700,15 @@ const MasterChat = ({ project, writing, live, locked, attached, onAttach, onRemo
                         );
                     })}
                     {writing && (
+                        // What the master is doing, as the chat page shows it: its thinking, its steps, then its words.
                         <Container layout="flex-column" gap="xxs" padding="none" width="100%">
-                            {saidText(live.text) ? <Typography as="div" size="xxs"><Markdown text={saidText(live.text)} /></Typography> : <Typography as="p" size="xxs" margin="none" color="muted">{live.note || 'Thinking…'}</Typography>}
+                            {live.thinking && <Thinking text={live.thinking} startOpen={!saidText(live.text)} />}
+                            {live.steps?.length > 0 && <Steps steps={live.steps} live={!saidText(live.text)} />}
+                            {saidText(live.text) ? <Typography as="div" size="xxs"><Markdown text={saidText(live.text)} /></Typography> : <Typography as="p" size="xxs" margin="none" color="muted">{live.ahead ? `Waiting for ${live.ahead} ${live.ahead === 1 ? 'reply' : 'replies'} ahead on this computer…` : live.note || (live.thinking ? 'Thinking…' : live.started ? 'Reading the plan…' : 'Loading the model…')}</Typography>}
                             {/<Flow[\s>]/i.test(live.text) && <Typography size="xxs" color="muted">Drawing the plan…</Typography>}
                         </Container>
                     )}
-                </Container>
-            )}
+            </Container>
             {locked ? <Typography size="xxs" color="muted">The plan is locked while it runs or after a run. Redesign to plan again.</Typography> : (
                 <MessageBox
                     size="xs"
@@ -712,7 +725,6 @@ const MasterChat = ({ project, writing, live, locked, attached, onAttach, onRemo
                 >
                     <AttachPop onPath={(path) => onAttach((chatId, index) => chatService.attachFile(chatId, path, index))} onUpload={(file) => onAttach((chatId, index) => chatService.attachUpload(chatId, file, index))} accept={CHAT_FILES} disabled={writing || attached.working} />
                     {controls}
-                    <Container padding="none" flexFill minWidth="0" />
                 </MessageBox>
             )}
         </Container>
@@ -826,9 +838,14 @@ const MasterPanel = ({ project, pickers, master, onMaster, writing, live, locked
     const device = master.device || pickers.freeDevice;
     const entry = pickers.models[device] || {};
     const chosen = list(master.skills);
-    // The model and the skills sit in the message box's row beside Attach, as on the chat page.
+    // The skills sit beside Attach and the model at the right of the message box's row, as on the chat page.
     const controls = (
         <>
+            <Pop label={`Skills (${chosen.length})`} icon="FiZap" iconOnly size="xs" mark={chosen.length ? <Badge size="xxs" color="primary">{chosen.length}</Badge> : null} open={pop === 'skills'} onOpen={() => setPop('skills')} onClose={() => setPop(null)} width="900px" tall>
+                <Typography size="xxs" color="muted">{`Skills the master model works by. It starts with ${MASTER_SKILLS.join(' and ')}. It plans with skills alone, no tools.`}</Typography>
+                <SkillTable size="xs" startOpen={false} skills={pickers.skills} sources={pickers.sources} chosen={chosen} max={MAX_SKILLS} onChoose={(ids) => onMaster({ skills: ids.join(',') })} onFull={onFull} onAddSkill={() => window.open('/tools', '_blank', 'noopener')} />
+            </Pop>
+            <Container padding="none" flexFill minWidth="0" />
             <ModelPicker
                 devices={pickers.devices}
                 currentDevice={device}
@@ -841,16 +858,11 @@ const MasterPanel = ({ project, pickers, master, onMaster, writing, live, locked
                 open={pop === 'model'}
                 onOpen={() => setPop('model')}
                 onClose={() => setPop(null)}
-                iconOnly
             />
-            <Pop label={`Skills (${chosen.length})`} icon="FiZap" iconOnly size="xs" mark={chosen.length ? <Badge size="xxs" color="primary">{chosen.length}</Badge> : null} open={pop === 'skills'} onOpen={() => setPop('skills')} onClose={() => setPop(null)} width="900px" tall>
-                <Typography size="xxs" color="muted">{`Skills the master model works by. It starts with ${MASTER_SKILLS.join(' and ')}. It plans with skills alone, no tools.`}</Typography>
-                <SkillTable size="xs" startOpen={false} skills={pickers.skills} sources={pickers.sources} chosen={chosen} max={MAX_SKILLS} onChoose={(ids) => onMaster({ skills: ids.join(',') })} onFull={onFull} onAddSkill={() => window.open('/tools', '_blank', 'noopener')} />
-            </Pop>
         </>
     );
     return (
-        <Container layout="flex-column" gap="sm" padding="none" width="100%">
+        <Container layout="flex-column" wrap={false} gap="sm" padding="none" width="100%" flexFill minHeight="0">
             <Container layout="flex" wrap={false} align="center" justify="start" gap="xs" padding="none" width="100%">
                 <ButtonGroup size="xs" justify="start" selectable={false}>
                     {[['chat', 'FiMessageCircle', 'Chat'], ['notes', 'FiEdit3', 'Notes'], ['files', 'FiFileText', 'Files']].map(([id, icon, label]) => (
@@ -979,24 +991,35 @@ const TemplateList = ({ onPick }) => {
     );
 };
 
-const ProjectMenu = ({ project, projects, running, onOpen, onRename, onDelete, onTemplate, onFromTemplate, onSavePlan }) => {
+const ProjectMenu = ({ project, projects, running, onOpen, onRename, onFromTemplate, onSavePlan, onRenameOne, onDeleteOne, onTemplateOne }) => {
     const [templates, setTemplates] = useState(false);
     return (
     <Container layout="flex-column" gap="sm" padding="none" width="100%">
         <Input size="xs" width="100%" label="Name" value={project.name} onChange={(event) => onRename(event.target.value)} />
         <Typography size="xxs" weight="semibold">Projects</Typography>
         <Container layout="flex-column" gap="xs" padding="none" width="100%" maxHeight="40vh" overflow="auto">
-            {projects.map((entry) => (
-                <Button key={entry.id} size="xs" flat align="start" selected={entry.id === project.id} onClick={() => onOpen(entry.id)}>
-                    <Icon name={(entry.id === project.id ? running : entry.running) ? 'FiActivity' : entry.phase === 'finished' ? 'FiCheckCircle' : 'FiFolder'} size="xs" />{entry.name}
-                </Button>
-            ))}
+            {projects.map((entry) => {
+                const busy = entry.id === project.id ? running : entry.running;
+                const kept = entry.id === project.id ? project.template : entry.template;
+                return (
+                    <Row key={entry.id} icon={busy ? 'FiActivity' : entry.phase === 'finished' ? 'FiCheckCircle' : 'FiFolder'} label={entry.name} selected={entry.id === project.id} onClick={() => onOpen(entry.id)}>
+                        <ItemMenu label={`Actions for ${entry.name}`}>
+                            <ItemActions
+                                title={entry.name}
+                                onRename={(name) => onRenameOne(entry, name)}
+                                actions={[
+                                    ['FiLayout', kept ? 'Stop keeping as a template' : 'Keep as a template', () => onTemplateOne(entry, !kept)],
+                                    ['FiTrash2', 'Delete project', () => onDeleteOne(entry), 'error', busy]
+                                ]}
+                            />
+                        </ItemMenu>
+                    </Row>
+                );
+            })}
         </Container>
         <Button size="xs" flat align="start" onClick={() => setTemplates((now) => !now)}><Icon name="FiLayout" size="xs" />New from a template<Icon name={templates ? 'FiChevronUp' : 'FiChevronDown'} size="xs" /></Button>
         {templates && <TemplateList onPick={onFromTemplate} />}
-        <Switch size="xs" label="Keep as a template" checked={Boolean(project.template)} onChange={(event) => onTemplate(event.target.checked)} />
         <Button size="xs" flat align="start" onClick={onSavePlan} title="Saves the plan as a .flow file, which opens in FilesystemOne as the same flow"><Icon name="FiSave" size="xs" />Save the plan to my files</Button>
-        <Button size="xs" color="error" flat align="start" disabled={running} onClick={onDelete}><Icon name="FiTrash2" size="xs" />Delete this project</Button>
     </Container>
     );
 };
@@ -1015,6 +1038,7 @@ const ArenaPage = () => {
     const [runs, setRuns] = useState([]);
     const [serverProblems, setServerProblems] = useState({});
     const [writing, setWriting] = useState(false);
+    const [redraw, setRedraw] = useState(null);
     const [live, setLive] = useState({ text: '', note: '' });
     const [memoryOpen, setMemoryOpen] = useState(false);
     const [masterOpen, setMasterOpen] = useState(false);
@@ -1201,7 +1225,7 @@ const ArenaPage = () => {
         }
         // While planning a step keeps the colour the plan gives it. One that stops Start is drawn in the error colour,
         // and says what is wrong when it is pointed at or selected, and in its details.
-        return Object.fromEntries(steps.filter((step) => problems[step.id]).map((step) => [step.id, { color: 'error', tip: `To fix: ${problems[step.id].join(' ')}`, details: { fix: problems[step.id].join(' ') } }]));
+        return Object.fromEntries(steps.filter((step) => problems[step.id]).map((step) => [step.id, { color: 'error', alert: true, tip: `To fix: ${problems[step.id].join(' ')}`, details: { fix: problems[step.id].join(' ') } }]));
     }, [showRun, run, steps, problems]);
 
     // Connectors show the run too, in words as well as colour: a result being handed over moves, work sent back along
@@ -1397,7 +1421,68 @@ const ArenaPage = () => {
         }
     };
 
-    const talk = async (words) => {
+    // The master's reply goes into the project: its words, and the plan it drew.
+    const takeReply = ({ id, text, sent, locked, fix }) => {
+        const before = placesIn(sent).placed;
+        const drawn = locked ? null : drawnPlan(text, pickers, before);
+        const source = drawn ? String(text).match(FLOW_BLOCK).at(-1) : '';
+        update(id, (entry) => ({
+            messages: [...entry.messages, { from: 'master', text: saidText(text) || (drawn ? 'Here is the plan.' : '(No reply.)'), drew: Boolean(drawn) }],
+            ...(drawn && entry.phase === 'planning' ? { plan: drawn } : {}),
+            master: { ...entry.master, seen: drawn || sent }
+        }));
+        // A drawing whose steps are out of place (a box marked as a group, a step left unconnected, a circle) goes back
+        // to the master once, with what is wrong.
+        const misplaced = drawn && !fix ? Object.entries(checkPlan(readSteps(drawn), pickers)).flatMap(([step, texts]) => texts.filter((one) => /^(This box is marked as a group|Nothing leads into or out of|Steps wait on each other)/.test(one)).map((one) => `- ${readSteps(drawn).find((other) => other.id === step)?.name || step}: ${one}`)) : [];
+        if (misplaced.length > 0) setRedraw({ id, text: `The plan you drew cannot run as drawn:\n${misplaced.join('\n')}\nRedraw the whole plan with these fixed. Steps that belong to a group go inside a <Group> with group="..."; every other step is connected.` });
+        // Only what neither the master nor the person placed is arranged.
+        if (drawn) {
+            const asked = placesIn(source);
+            const held = new Map([...before, ...asked.placed]);
+            const loose = [...String(source).matchAll(BOX_TAG)].map((match) => match[0].match(/\sid="([^"]*)"/)?.[1]).filter((box) => box && !held.has(box)).length;
+            if (loose > 0) arrangeDrawn(id, `<Flow arrange="${asked.kind}">${[...held].map(([box, at]) => `<Node id="${box}" x="${at.x}" y="${at.y}" />`).join('')}<Node id="-" /></Flow>`);
+            else setTimeout(() => flow.current?.fit(), 200);
+        }
+    };
+
+    // A reply the page did not see end (the page was left or reloaded, or its stream dropped) is still written on the
+    // server: it is followed while it is written and taken into the project when it is there.
+    const awaiting = ['person', 'edit', 'note'].includes(project?.messages?.at(-1)?.from);
+    useEffect(() => {
+        if (!masterChatId || !awaiting || writing || masterChat.current) return undefined;
+        const id = project.id;
+        const sent = project.master.seen || project.plan;
+        const locked = !planning;
+        const controller = new AbortController();
+        let following = false;
+        (async () => {
+            for (;;) {
+                const chat = (await chatService.get(masterChatId)).chat;
+                if (controller.signal.aborted) return;
+                const last = chat?.messages?.at(-1);
+                if (!chat?.replying) {
+                    if (last?.role === 'assistant' && last.content) takeReply({ id, text: last.content, sent, locked, fix: null });
+                    break;
+                }
+                if (!following) {
+                    following = true;
+                    masterChat.current = { controller, chatId: masterChatId };
+                    setWriting(true);
+                    setLive({ text: '', note: 'Still writing the reply it began while you were away…' });
+                }
+                await new Promise((resolve) => setTimeout(resolve, 4000));
+                if (controller.signal.aborted) return;
+            }
+        })().catch(() => {}).finally(() => {
+            if (!following) return;
+            if (masterChat.current?.controller === controller) masterChat.current = null;
+            setWriting(false);
+            setLive({ text: '', note: '' });
+        });
+        return () => controller.abort();
+    }, [masterChatId, awaiting]); // eslint-disable-line react-hooks/exhaustive-deps
+
+    const talk = async (words, fix = null) => {
         const id = project.id;
         const master = project.master;
         const sent = project.plan;
@@ -1409,9 +1494,9 @@ const ArenaPage = () => {
         }
         const block = arenaBlock({ pickers, plan: sent, problems, steps, changes, locked });
         if (words) setAttached((now) => ({ ...now, files: [] }));
-        const ask = words || 'I changed the plan on the canvas, as listed above. In a few lines, say whether each change is a good idea and why. Redraw the plan only if a change breaks it.';
+        const ask = fix || words || 'I changed the plan on the canvas, as listed above. In a few lines, say whether each change is a good idea and why. Redraw the plan only if a change breaks it.';
         update(id, (entry) => ({
-            messages: [...entry.messages, words ? { from: 'person', text: words } : { from: 'edit', text: changes.join('; ') }],
+            messages: [...entry.messages, fix ? { from: 'note', text: 'The drawing had steps out of place, so the master was asked to redraw it.' } : words ? { from: 'person', text: words } : { from: 'edit', text: changes.join('; ') }],
             master: { ...entry.master, seen: sent },
             ...(words && entry.messages.length === 0 && entry.name === 'New project' ? { name: words.split(' ').slice(0, 5).join(' ') } : {})
         }));
@@ -1434,7 +1519,12 @@ ${ask}` }, {
                 onEvent: (event) => {
                     if (event.type === 'token') text += event.text;
                     if (event.type === 'replace') text = event.text;
-                    if (event.type === 'tool') setLive((now) => ({ ...now, note: `Using ${event.tool}…` }));
+                    if (event.type === 'start') setLive((now) => ({ ...now, started: true, ahead: null }));
+                    if (event.type === 'queued') setLive((now) => ({ ...now, ahead: event.ahead }));
+                    if (event.type === 'note') setLive((now) => ({ ...now, note: event.text || '' }));
+                    if (event.type === 'thinking') setLive((now) => ({ ...now, thinking: (now.thinking || '') + event.text }));
+                    if (event.type === 'tool') setLive((now) => ({ ...now, steps: [...(now.steps || []), { tool: event.tool, input: event.input, sent: event.sent }] }));
+                    if (event.type === 'toolFailed') setLive((now) => ({ ...now, steps: (now.steps || []).map((step, index, all) => (index === all.length - 1 ? { ...step, failed: event.failed } : step)) }));
                     if (event.type === 'error') throw Object.assign(new Error(event.message || 'The reply stopped.'), { response: { data: event } });
                     setLive((now) => ({ ...now, text }));
                 }
@@ -1444,22 +1534,7 @@ ${ask}` }, {
                 const latest = (await chatService.get(chatId)).chat?.messages?.filter((message) => message.role === 'assistant').pop();
                 text = latest?.content || '';
             }
-            const before = placesIn(sent).placed;
-            const drawn = locked ? null : drawnPlan(text, pickers, before);
-            const source = drawn ? String(text).match(FLOW_BLOCK).at(-1) : '';
-            update(id, (entry) => ({
-                messages: [...entry.messages, { from: 'master', text: saidText(text) || (drawn ? 'Here is the plan.' : '(No reply.)'), drew: Boolean(drawn) }],
-                ...(drawn && entry.phase === 'planning' ? { plan: drawn } : {}),
-                master: { ...entry.master, seen: drawn || sent }
-            }));
-            // Only what neither the master nor the person placed is arranged.
-            if (drawn) {
-                const asked = placesIn(source);
-                const held = new Map([...before, ...asked.placed]);
-                const loose = [...String(source).matchAll(BOX_TAG)].map((match) => match[0].match(/\sid="([^"]*)"/)?.[1]).filter((box) => box && !held.has(box)).length;
-                if (loose > 0) arrangeDrawn(id, `<Flow arrange="${asked.kind}">${[...held].map(([box, at]) => `<Node id="${box}" x="${at.x}" y="${at.y}" />`).join('')}<Node id="-" /></Flow>`);
-                else setTimeout(() => flow.current?.fit(), 200);
-            }
+            takeReply({ id, text, sent, locked, fix });
         } catch (error) {
             if (error.name !== 'AbortError') update(id, (entry) => ({ messages: [...entry.messages, { from: 'error', text: describeError(error) }] }));
         } finally {
@@ -1471,6 +1546,11 @@ ${ask}` }, {
         }
     };
     const send = (words) => talk(words);
+    useEffect(() => {
+        if (!redraw || writing || project?.id !== redraw.id) return;
+        setRedraw(null);
+        talk(null, redraw.text);
+    }, [redraw, writing, project?.id]); // eslint-disable-line react-hooks/exhaustive-deps
     const stopMaster = () => {
         const busy = masterChat.current;
         if (!busy) return;
@@ -1617,6 +1697,37 @@ ${ask}` }, {
         }
     };
 
+    // Any project in the list, open or not, is renamed, kept as a template or deleted from its own row.
+    const renameOne = async (entry, name) => {
+        if (entry.id === project.id) { update(project.id, { name }, true); return; }
+        try {
+            await arenaService.update(entry.id, { name });
+            setProjects((current) => current.map((one) => (one.id === entry.id ? { ...one, name } : one)));
+        } catch (error) {
+            notifyError(describeError(error, 'The project could not be renamed.'));
+        }
+    };
+    const templateOne = async (entry, template) => {
+        if (entry.id === project.id) { keepTemplate(template); return; }
+        try {
+            await arenaService.update(entry.id, { template });
+            setProjects((current) => current.map((one) => (one.id === entry.id ? { ...one, template } : one)));
+            success(template ? `"${entry.name}" is kept as a template.` : `"${entry.name}" is no longer a template.`);
+        } catch (error) {
+            notifyError(describeError(error, 'The project could not be changed.'));
+        }
+    };
+    const removeOne = async (entry) => {
+        if (entry.id === project.id) { remove(); return; }
+        if (!(await confirm(`Delete "${entry.name}" and its runs?`, { confirmLabel: 'Delete', color: 'error', title: 'Delete project' }))) return;
+        try {
+            await arenaService.remove(entry.id);
+            setProjects((current) => current.filter((one) => one.id !== entry.id));
+        } catch (error) {
+            notifyError(describeError(error, 'The project could not be deleted.'));
+        }
+    };
+
     const addNote = async (text) => {
         try {
             if (running) replaceRun((await arenaService.note(run.id, text)).run);
@@ -1652,7 +1763,7 @@ ${ask}` }, {
     if (!project) return null;
 
     const firstProblems = steps.filter((step) => problems[step.id]).map((step) => `${step.name}: ${problems[step.id][0]}`).join(' ');
-    const status = running ? RUN_LOOK[run.status] : project.phase === 'finished' ? { label: 'Finished', color: 'success' } : planning ? { label: problemCount ? `Planning · ${problemCount} to fix` : 'Planning', color: problemCount ? 'error' : 'default' } : RUN_LOOK[run?.status];
+    const status = running ? RUN_LOOK[run.status] : project.phase === 'finished' ? { label: 'Finished', color: 'success' } : planning ? null : RUN_LOOK[run?.status];
     const genie = (width, content) => ({ trigger: 'click', width, padding: 'sm', content });
 
     return (
@@ -1678,10 +1789,10 @@ ${ask}` }, {
                 >
                     <FlowPanel position="top-center">
                         <Card layout="flex" align="center" gap="xs" padding="xs" shadow radius="md" maxWidth="calc(100vw - 96px)">
-                            <Button size="xs" flat genieTrigger="click" genie={genie('300px', <ProjectMenu project={project} projects={projects} running={running} onOpen={openProject} onRename={(name) => update(project.id, { name })} onDelete={remove} onTemplate={keepTemplate} onFromTemplate={fromTemplate} onSavePlan={() => savePlan()} />)} title="Rename, switch or delete projects">
+                            <Button size="xs" flat genieTrigger="click" genie={genie('300px', <ProjectMenu project={project} projects={projects} running={running} onOpen={openProject} onRename={(name) => update(project.id, { name })} onFromTemplate={fromTemplate} onSavePlan={() => savePlan()} onRenameOne={renameOne} onDeleteOne={removeOne} onTemplateOne={templateOne} />)} title="Rename, switch or delete projects">
                                 <Icon name="FiGitMerge" size="xs" />{project.name}<Icon name="FiChevronDown" size="xs" />
                             </Button>
-                            <Badge size="xxs" color={status?.color || 'default'}>{showRun ? `Run ${run.number}: ` : ''}{status?.label}</Badge>
+                            {status && <Badge size="xxs" color={status.color || 'default'}>{showRun ? `Run ${run.number}: ` : ''}{status.label}</Badge>}
                             {showRun && (run.from || run.minutes || run.mode === 'fast') && (
                                 <Typography size="xxs" color="muted">{[run.from && fromText(run, runs), run.mode === 'fast' && 'Fast', run.minutes && `${run.minutes} min limit`].filter(Boolean).join(' · ')}</Typography>
                             )}
@@ -1730,7 +1841,7 @@ ${ask}` }, {
                 </Flow>
             )}
             {project.master && (
-                <Pop fab position="bottom-right" icon="FiMessageCircle" title="Master model: design the workflow with a model" aria-label="Master model" open={masterOpen} onOpen={() => setMasterOpen(true)} onClose={() => setMasterOpen(false)} width="440px" tall>
+                <Pop fab position="bottom-right" icon="FiMessageCircle" title="Master model: design the workflow with a model" aria-label="Master model" open={masterOpen} onOpen={() => setMasterOpen(true)} onClose={() => setMasterOpen(false)} width="440px" tall fill>
                     <MasterPanel
                         project={project}
                         pickers={pickers}

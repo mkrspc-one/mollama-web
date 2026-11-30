@@ -143,8 +143,8 @@ const DashboardPage = () => {
                 </Heading>
                 {busy === 0 && <Line icon="FiMoon" title="Nothing is running" note="Replies being written and downloads show here, each with a way to stop it." />}
                 {activity.replies.map((reply) => (
-                    <Line key={reply.chatId} icon="FiEdit3" title={reply.title} note={`${reply.model} is replying${reply.waiting ? `, ${reply.waiting} more waiting` : ''}`} onClick={() => navigate(`/chat/${reply.chatId}`)}>
-                        <Button size="xs" variant="ghost" title="Open this chat" aria-label={`Open ${reply.title}`} onClick={(event) => { event.stopPropagation(); navigate(`/chat/${reply.chatId}`); }}>
+                    <Line key={reply.chatId} icon="FiEdit3" title={reply.title} note={`${reply.model} is replying${reply.waiting ? `, ${reply.waiting} more waiting` : ''}`} onClick={() => navigate(reply.path || `/chat/${reply.chatId}`)}>
+                        <Button size="xs" variant="ghost" title="Open this chat" aria-label={`Open ${reply.title}`} onClick={(event) => { event.stopPropagation(); navigate(reply.path || `/chat/${reply.chatId}`); }}>
                             <Icon name="FiArrowRight" />Open
                         </Button>
                         <Button size="xs" color="error" onClick={(event) => { event.stopPropagation(); activity.stopReply(reply.chatId); }}>Stop</Button>
