@@ -1349,3 +1349,9 @@
 }
 
 .bg-motion-drift:is(.bg-halo, .bg-mist, .bg-paper, .bg-dunes, .bg-sunrise, .bg-nebula, .bg-ribbons, .bg-blocks) { --bg-time: 18s; }
+
+/* A rail button that cannot be used yet still says what it is when pointed at. */
+.page-rail .button[aria-disabled="true"] {
+    opacity: 0.5;
+    cursor: not-allowed;
+}

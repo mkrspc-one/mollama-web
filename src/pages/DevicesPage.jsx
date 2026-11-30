@@ -272,7 +272,7 @@ const STATUS_TONES = ['success', 'warning', 'error'];
 // The drawing is the library's Hairline kernel run in the page, so clicks and pointing reach the app.
 // ---------------------------------------------------------------------------------------------
 let hairlineKernel = null;
-const loadHairline = () => {
+export const loadHairline = () => {
     if (!hairlineKernel) {
         hairlineKernel = kitFile('kernel.js').then((code) => new Function(`${code}\nreturn HL;`)());
         hairlineKernel.catch(() => { hairlineKernel = null; });

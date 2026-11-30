@@ -458,7 +458,7 @@ export const Page = forwardRef(({
     // Rails in the spaces beside the page's column, centred in them both ways. Where the screen is too
     // narrow for them, each becomes one floating button that opens it: the left one at the top left, the right one at
     // the bottom right. Each is { content, icon, label } or, for a rail of buttons, { actions, icon, label } with each
-    // action { icon, label, onClick, selected, children }: a column of round buttons, or the floating button's own helper
+    // action { icon, label, onClick, selected, disabled, children }: a column of round buttons, or the floating button's own helper
     // buttons. The chosen section's `children` (its subsections, the same shape) make a second column beside it, which
     // shares the space; under the floating button they unfold beside their section, every section staying in place.
     left = null,
@@ -682,7 +682,7 @@ export const Page = forwardRef(({
                         {rail.actions ? [rail.actions, rail.actions.find((action) => action.selected && action.children?.length)?.children].filter(Boolean).map((column, depth) => (
                             <ButtonGroup key={depth} size="lg" vertical spaced selectable={false}>
                                 {column.map((action) => (
-                                    <Button key={action.label} size="lg" round selected={Boolean(action.selected)} title={action.label} aria-label={action.label} onClick={action.onClick} {...(action.tip || {})}>
+                                    <Button key={action.label} size="lg" round selected={Boolean(action.selected)} aria-disabled={action.disabled ? true : undefined} title={action.label} aria-label={action.label} onClick={action.disabled ? undefined : action.onClick} {...(action.tip || {})}>
                                         <Icon name={action.icon} size="md" />
                                     </Button>
                                 ))}

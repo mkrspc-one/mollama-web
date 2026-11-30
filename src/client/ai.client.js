@@ -21,6 +21,7 @@ export const GUIDE_TEXT = {
     'models.installed': ['Installed', 'The models already on this device, with their size on disk.'],
     'models.running': ['Running', 'Models loaded in memory right now. They unload by themselves after a few minutes.'],
     'models.train': ['Train', 'Teach a small model your own lessons, on one of your own computers.'],
+    'models.lab': ['Training Lab', 'From a book to a trained model, step by step, in one drawing.'],
     'models.refresh': ['Refresh', 'Reads the model lists and the free disk space again, for example after a download finished elsewhere.'],
     'models.download': ['Download', 'The download runs on the server, so it carries on if you close this page. Its progress shows at the top.'],
     'devices.read': ['Read this computer again', 'Reads the hardware again, for example after a graphics card was changed.'],
@@ -73,11 +74,13 @@ export const ActivityProvider = ({ children }) => {
         const stopChats = appService.onNotification('chat:changed', (detail) => window.dispatchEvent(new CustomEvent('mollama-chat-changed', { detail: detail || {} })));
         const stopTools = appService.onNotification('tools:changed', () => window.dispatchEvent(new CustomEvent('mollama-tools-changed')));
         const stopArena = appService.onNotification('arena:run', (detail) => window.dispatchEvent(new CustomEvent('mollama-arena-run', { detail: detail || {} })));
+        const stopLab = appService.onNotification('lab:changed', (detail) => window.dispatchEvent(new CustomEvent('mollama-lab-changed', { detail: detail || {} })));
         const timer = setInterval(() => {
             if (!document.hidden) refresh();
         }, 60000);
         return () => {
             stopArena();
+            stopLab();
             stopListening();
             stopDownloads();
             stopDevices();
@@ -280,6 +283,24 @@ export const trainingService = {
     start: (run) => api.post('/trainings', run),
     stop: (id) => api.post(`/trainings/${id}/stop`, {}),
     remove: (id) => api.delete(`/trainings/${id}`)
+};
+
+// The Training Lab: a project from materials to a trained model. The helper model writes its lessons on the server.
+export const labService = {
+    list: () => api.get('/lab'),
+    get: (id) => api.get(`/lab/${id}`),
+    create: (body) => api.post('/lab', body),
+    update: (id, changes) => api.put(`/lab/${id}`, changes),
+    // A book is given as a file; the server reads its text (PDF, Word, text) and sends it back.
+    readBook: (file) => api.post('/lab/book', file, { params: { name: file.name }, headers: { 'Content-Type': 'application/octet-stream' }, timeout: 120000 }),
+    remove: (id) => api.delete(`/lab/${id}`),
+    write: (id, from) => api.post(`/lab/${id}/write`, { from }),
+    stopWriting: (id) => api.post(`/lab/${id}/write/stop`, {}),
+    editLesson: (id, lesson, card) => api.put(`/lab/${id}/lessons/${lesson}`, card),
+    removeLesson: (id, lesson) => api.delete(`/lab/${id}/lessons/${lesson}`),
+    train: (id) => api.post(`/lab/${id}/train`, {}),
+    exam: (id) => api.post(`/lab/${id}/exam`, {}),
+    decide: (id, keep) => api.post(`/lab/${id}/result`, { keep })
 };
 
 // Graphics cards rented by the hour from prepaid credit; a rented machine is one of the person's computers.

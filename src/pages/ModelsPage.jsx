@@ -1,8 +1,9 @@
 import React, { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
-import { Page, Container, Card, Typography, Button, ButtonGroup, Badge, Icon, Input, Switch, Divider, ProgressBar, CircularProgress, Pagination, Data, Select } from '@components/Components';
+import { Page, Container, Card, Typography, Button, ButtonGroup, Badge, Icon, Input, Switch, Divider, ProgressBar, CircularProgress, Pagination, Data, Select, Genie } from '@components/Components';
+import { useNavigate } from 'react-router-dom';
 import { useNotification } from '@contexts/NotificationContext';
-import { HairlineFigure } from './DevicesPage';
-import { chatService, deviceService, modelService, providerService, trainingService, describeError, useGuide, onReturn } from '../client/ai.client';
+import { loadHairline } from './DevicesPage';
+import { chatService, deviceService, modelService, providerService, trainingService, labService, describeError, useGuide, onReturn } from '../client/ai.client';
 
 const MEMORY_EVERY_MS = 4000;
 const STATE_BADGES = { answering: ['Answering', 'success'], waiting: ['Waiting its turn', 'tertiary'], loading: ['Loading', 'warning'], idle: ['Idle', 'default'] };
@@ -281,237 +282,711 @@ export const MemoryManager = ({ only = null }) => {
     );
 };
 
-// Training Lab (a prototype for Stage 7C): what a model is made of and how training changes it, drawn as Hairline
-// figures from public/training/. Model shapes were read from each model's own file with Ollama on 2026-11-29; the
-// finished Lab reads them live. Figures marked as an example show no measured result.
-const LAB_MODELS = [
-    { model: 'qwen3:8b', params: 8190735360, blocks: 36, width: 4096, ffn: 12288, heads: 32, kv: 8, vocab: 151936, ctx: 40960 },
-    { model: 'llama3.1:8b', params: 8030261312, blocks: 32, width: 4096, ffn: 14336, heads: 32, kv: 8, ctx: 131072 },
-    { model: 'granite3.3:8b', params: 8170864640, blocks: 40, width: 4096, ffn: 12800, heads: 32, kv: 8, ctx: 131072 },
-    { model: 'qwen3.5:4b', params: 4205751296, blocks: 32, width: 2560, ffn: 9216, heads: 16, kv: 4, ctx: 262144 },
-    { model: 'llama3.2:3b', params: 3212749888, blocks: 28, width: 3072, ffn: 8192, heads: 24, kv: 8, ctx: 131072 },
-    { model: 'gemma3:12b', params: 11765792256, blocks: 48, width: 3840, ffn: 15360, heads: 16, kv: 8, ctx: 131072 },
-    { model: 'mistral-nemo:12b', params: 12247782400, blocks: 40, width: 5120, ffn: 14336, heads: 32, kv: 8, ctx: 1024000 },
-    { model: 'qwen3:14b', params: 14768307200, blocks: 40, width: 5120, ffn: 17408, heads: 40, kv: 8, ctx: 40960 },
-    { model: 'phi4:14b', params: 14659507200, blocks: 40, width: 5120, ffn: 17920, heads: 40, kv: 10, ctx: 16384 },
-    { model: 'gpt-oss:20b', params: 20914757184, blocks: 24, width: 2880, ffn: 2880, heads: 64, kv: 8, ctx: 131072, experts: 32, used: 4 },
-    { model: 'mistral-small:24b', params: 23572403200, blocks: 40, width: 5120, ffn: 32768, heads: 32, kv: 8, ctx: 32768 },
-    { model: 'qwen3.5:27b', params: 26895998464, blocks: 64, width: 5120, ffn: 17408, heads: 24, kv: 4, ctx: 262144 },
-    { model: 'deepseek-r1:32b', params: 32763876352, blocks: 64, width: 5120, ffn: 27648, heads: 40, kv: 8, ctx: 131072 }
+// Training Lab (Stage 7C): the drawing is the whole page. One room, drawn in 3D with the solidline kit
+// (public/figures/solid.js) by the scene in public/training/lab.js, reads left to right in one row: the book, the helper
+// model that reads it, the lesson cards, the model as cabinets, the exam desk. Pointing at a thing opens a small Genie
+// beside it saying what it is; a click keeps that Genie there and opens it out into the thing's own form and its raw
+// details. The person carries each thing to where it is used and the server does the work for real: the helper writes
+// the lessons, the computer trains, the exam asks the model as it was and as it became. The five steps are the Lab
+// section's own buttons on the page's left rail; the camera glides only from one step to the next.
+const LAB_STAGES = [
+    { id: 'materials', label: 'Materials', icon: 'FiBookOpen', hint: 'choose the model and the helper, and give a book' },
+    { id: 'lessons', label: 'Lessons', icon: 'FiCopy', hint: 'read the lesson cards and change what is wrong' },
+    { id: 'train', label: 'Training', icon: 'FiActivity', hint: 'carry the lesson cards onto the model' },
+    { id: 'exam', label: 'Exam', icon: 'FiCheckSquare', hint: 'carry the model onto the exam desk' },
+    { id: 'result', label: 'Result', icon: 'FiAward', hint: 'keep it, try it in a chat, or throw it away' }
 ];
-const LAB_PARTS = [
-    { id: 'inside', label: 'Inside the model', icon: 'FiLayers' },
-    { id: 'teach', label: 'Teach it', icon: 'FiBookOpen' },
-    { id: 'parts', label: 'Change its parts', icon: 'FiTool' },
-    { id: 'scratch', label: 'Build one from scratch', icon: 'FiBox' },
-    { id: 'soup', label: 'What it can and cannot do', icon: 'FiList' }
-];
-const LAB_READER = { chapters: 12, perChapter: 150, rejected: 23, pagesPerChapter: 30 };
-const LAB_EXAM = { tests: [
-    { name: 'Your book', before: 45, after: 78, of: 40 }, { name: 'What it knew', before: 100, after: 93, of: 15 },
-    { name: 'IFEval', before: 75, after: 74, bench: true }, { name: 'BFCL', before: 90, after: 90, bench: true },
-    { name: 'MMLU-Pro', before: 67, after: 64, bench: true }, { name: 'GSM8K', before: 93, after: 93, bench: true }
-] };
-const LAB_SCRATCH = {
-    steps: 10000, loss: [9.0, 6.2, 4.8, 4.0, 3.5, 3.2, 3.0, 2.85, 2.75, 2.68, 2.63],
-    writes: [{ step: 0, text: 'random letters and broken word pieces' }, { step: 500, text: 'common words in a jumble' }, { step: 2000, text: 'short phrases that almost make sense' }, { step: 10000, text: 'simple sentences that tell a little story' }],
-    sizes: [{ name: 'Very small', blocks: 6, width: 384, params: 10000000 }, { name: 'Small', blocks: 8, width: 512, params: 30000000 }, { name: 'Medium', blocks: 12, width: 768, params: 85000000 }],
-    compare: { model: 'qwen3:8b', params: 8190735360 }
+const LAB_LABELS = {
+    book: 'Your book', helper: 'Helper model', recipe: 'Exercise', tray: 'Lesson cards', model: 'The model', layer: 'One layer', words: 'Index box', guess: 'Out-tray',
+    mat: 'Working space', exam: 'Exam desk', blank: 'Add a layer · not yet', scratch: 'From scratch · not yet', attention: 'Attention', ffn: 'Feed-forward', notes: 'Note sheet', drawer: 'This layer'
 };
-const LAB_TEACH = [
-    { id: 'habits', title: 'Habits', icon: 'FiSmile', text: 'How to behave and what shape to answer in. You give questions with the answers you want.', good: 'Tone, format, house style, using tools. Fast, and what the model knew stays whole.' },
-    { id: 'facts', title: 'Facts', icon: 'FiDatabase', text: 'Things to know, as questions and answers, with a bigger adapter so more sticks.', good: 'A small set of facts it must answer without looking them up. May cost a little of what it knew.' },
-    { id: 'book', title: 'Read a book', icon: 'FiBookOpen', text: 'Give it a whole book or folder. A helper model turns each chapter into lessons you can read and change before training.', good: 'The language and main ideas of a subject. For exact look-ups, file search is better and free.' }
-];
-const LAB_HELPER = [
-    ['Reader', 'Cuts the book into chapters and writes lessons from each: questions, explanations, worked examples.'],
-    ['Checker', 'Checks every lesson against the page it came from and flags any the page does not support.'],
-    ['Examiner', 'Writes test questions kept out of the lessons, and grades the model before and after training.'],
-    ['Explainer', 'Says in plain words what the training changed and why.']
-];
-const LAB_CAN = [
-    { title: 'Ready in Soup, our training engine', icon: 'FiCheck', color: 'success', rows: [
-        'Lessons in any common form, and plain text such as a whole book (its pretrain template)',
-        'Turning documents into lessons with another model (synthetic generation)',
-        'Adapters: LoRA and its relatives (DoRA, rsLoRA, PiSSA and more), merged into the model or kept apart',
-        'Adding new blocks that alone learn (LLaMA Pro)',
-        'Reading more at once (YaRN, LongLoRA)',
-        'Teaching tool use (its tool-calling template)',
-        'Teaching from preferences: better and worse answers (DPO, ORPO, KTO and more)',
-        'A smaller model learning from a bigger one (distillation)',
-        'Benchmarks, before-and-after checks and probes that look inside after training',
-        'Export to one file Ollama runs (GGUF), as Mollama does today'
-    ] },
-    { title: 'Mollama would build', icon: 'FiTool', color: 'primary', rows: [
-        'Reading each model\'s parts live from its file, for the tower',
-        'The helper model: reader, checker, examiner and explainer, using the Arena\'s worker and reviewer',
-        'Watching it think: each block\'s guess at the next word, run on the person\'s own computer',
-        'Adapter shelf: keep several, switch them on and off, save a mix as a new model',
-        'The exam: 6B\'s benchmarks before and after every training'
-    ] },
-    { title: 'To research', icon: 'FiSearch', color: 'warning', rows: [
-        'Mixing two models of one family into one (merging): not in Soup, needs another tool',
-        'How much a book read as plain text really teaches, against lessons made from it',
-        'Reading more at once on an 8 GB card: memory may only allow small models',
-        'Showing attention, which words each part looks at, in a way people can read',
-        'Training on a Mac (Soup supports Apple Silicon; Mollama trains only on Windows and Linux with NVIDIA today)'
-    ] },
-    { title: 'Out of reach', icon: 'FiX', color: 'error', rows: [
-        'A useful assistant from scratch: an 8B model took its maker over a million graphics-card hours',
-        'Reading what a part knows as words: its numbers only show their meaning through what the model does',
-        'Giving a model a new skill by swapping parts: skills come from training on examples',
-        'Training the largest models (70B and up) on a home computer'
-    ] }
-];
-const labCount = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} B` : n >= 1e6 ? `${(n / 1e6).toFixed(0)} M` : n.toLocaleString());
-
-const LabRows = ({ rows, icon, color }) => (
-    <Container layout="flex-column" gap="xs" padding="none" width="100%">
-        {rows.map((row) => (
-            <Container key={row} layout="flex" align="baseline" gap="sm" padding="none" width="100%" wrap={false}>
-                <Icon name={icon} size="xs" color={color} />
-                <Typography size="sm">{row}</Typography>
+const LAB_SHOWN = {
+    materials: ['book', 'helper', 'recipe', 'tray', 'model', 'scratch'], lessons: ['book', 'helper', 'recipe', 'tray'], train: ['tray', 'model', 'layer', 'words', 'guess', 'mat', 'blank'],
+    exam: ['model', 'exam', 'guess'], result: ['model', 'exam', 'tray'], level: ['attention', 'ffn', 'notes', 'drawer']
+};
+// The thing a step is about: its Genie is open when the step is.
+const LAB_FIRST = { lessons: 'tray', train: 'cabinet', exam: 'exam', result: 'cabinet' };
+const LAB_DROPS = { 'cards:model': 'Drop to train on these lessons', 'model:exam': 'Drop to sit the exam, before and after' };
+const LAB_MATRICES = {
+    query: 'Turns each word into a question: what am I looking for?', key: 'Gives each earlier word a label the questions are matched against.',
+    value: 'What an earlier word hands over when it is picked.', out: 'Mixes what the heads gathered back into the word.',
+    gate: 'Decides how much of each feature gets through.', up: 'Spreads the word over many features, where facts are looked up.', down: 'Folds the features back into the word.'
+};
+const LAB_BOOKS = '.pdf,.docx,.txt,.md,.markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/markdown';
+const LAB_EMPTY = { model: '', params: 494032768, blocks: 24, width: 896, ffn: 4864, heads: 14, kv: 2, ctx: 32768 };
+const LAB_STYLE = `
+[data-lab="stage"]{position:fixed;inset:0;z-index:1}
+[data-lab="stage"] [data-solid]{aspect-ratio:auto;width:100%;height:100%;margin:0}
+[data-lab="stage"] [data-solid]>svg{display:block;width:100%;height:100%}
+[data-lab="labels"],[data-lab="float"]{position:fixed;inset:0;z-index:2;pointer-events:none;overflow:hidden}
+[data-lab="float"]{z-index:4}
+[data-lab="label"],[data-lab="drop"],[data-lab="at"]{position:absolute;left:0;top:0;white-space:nowrap;will-change:transform}
+[data-lab="at"]{width:0;height:0}
+[data-lab="label"]{font-size:11px;line-height:1;padding:3px 6px;border-radius:999px;color:var(--text-muted);background:color-mix(in srgb,var(--background-color) 82%,transparent);border:1px solid var(--border-color)}
+[data-lab="label"][data-off],[data-lab="drop"][data-off]{display:none}
+[data-lab="drop"]{font-size:12px;line-height:1.2;padding:5px 9px;border-radius:999px;color:var(--background-color);background:var(--primary-color)}
+[data-lab="drop"][data-over]{background:var(--success-color)}
+[data-lab-hint]{pointer-events:none}
+@media (max-width:760px){[data-lab="label"]{font-size:10px;padding:2px 5px}}`;
+const labCount = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} B` : n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)} M` : n >= 1e4 ? `${Math.round(n / 1e3)} K` : Math.round(n).toLocaleString());
+const labShape = (rows, cols) => `${rows.toLocaleString()} × ${cols.toLocaleString()}`;
+const labBytes = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} bytes`);
+// What a training with these settings added: an adapter (LoRA) of size r beside each matrix it reaches, two thin
+// matrices of r × columns and rows × r. The usual run reaches attention's query and value; "every layer" reaches all seven.
+const labAdapter = (shape, settings) => {
+    if (!shape || !settings?.r) return null;
+    const w = shape.width, kv = (w / shape.heads) * shape.kv, r = settings.r, every = settings.parts === 'all';
+    const sizes = { query: [w, w], key: [kv, w], value: [kv, w], out: [w, w], gate: [shape.ffn, w], up: [shape.ffn, w], down: [w, shape.ffn] };
+    const reached = every ? Object.keys(sizes) : ['query', 'value'];
+    const of = (names) => names.filter((name) => reached.includes(name)).reduce((sum, name) => sum + r * (sizes[name][0] + sizes[name][1]), 0);
+    const attention = of(['query', 'key', 'value', 'out']), feedForward = of(['gate', 'up', 'down']) * (shape.experts || 1);
+    return { r, reached, every, attention, feedForward, layer: attention + feedForward, all: (attention + feedForward) * shape.blocks, share: attention / (attention + feedForward) };
+};
+// What a thing in the room is, in plain words, with the model's own names and numbers.
+const labSay = (p, { adapter, lab, book, helper, tests, exercise, side }) => {
+    switch (p.kind) {
+        case 'cabinet': return { title: p.model || 'The model', simplified: true, lines: [p.model ? `The model to train. This cabinet holds layers ${p.layers[0]} to ${p.layers[1]} of ${p.of}.` : 'The model to train. None is chosen yet: this is only an example.', 'A cabinet is a group of layers, so the room fits on the screen. It is nothing in the model.'] };
+        case 'drawer': return {
+            title: `Layer ${p.layer} of ${p.of}`,
+            lines: [`One layer, a transformer block. Words pass through all ${p.of} in order.`, `Attention holds ${labCount(p.attention)} numbers, feed-forward ${labCount(p.feedForward)}${p.experts ? ` in ${p.experts} experts` : ''}.`,
+                adapter && `Training clipped a note sheet of ${labCount(adapter.layer)} numbers onto it. Its own ${labCount(p.attention + p.feedForward)} stayed as they were.`]
+        };
+        case 'folder': return p.part === 'attention'
+            ? { title: `Attention · layer ${p.layer}`, lines: ['Looks back at the earlier words and picks the ones that matter.', `${p.heads} heads, ${labCount(p.params)} numbers.`, adapter && (adapter.attention ? `Its note sheet: ${labCount(adapter.attention)} numbers that learned.` : 'This training put no note sheet here.')] }
+            : { title: `Feed-forward · layer ${p.layer}${p.expert !== undefined ? ` · expert ${p.expert + 1}` : ''}`, lines: ['Where most of what the model knows is kept.', `${labCount(p.params)} numbers.`, adapter && (adapter.feedForward ? `Its note sheet: ${labCount(adapter.feedForward)} numbers that learned.` : 'This training put no note sheet here: it reached attention only.')] };
+        case 'file': return { title: p.tensor, lines: [`A weight matrix as it is named in the model file. ${labShape(p.rows, p.cols)}, ${labCount(p.params)} numbers.`, LAB_MATRICES[p.name], adapter && (adapter.reached.includes(p.name) ? `Note sheet: two thin matrices, ${labShape(adapter.r, p.cols)} and ${labShape(p.rows, adapter.r)}. Only they learned.` : 'No note sheet: this training left it alone.')] };
+        case 'words': return { title: 'Index box', lines: [`${p.tensor}: the token embedding table.`, `${p.vocab ? `Each of ${p.vocab.toLocaleString()} word pieces` : 'Each word piece'} has ${p.width.toLocaleString()} numbers. Words go in here.`] };
+        case 'guess': return { title: 'Out-tray', lines: [`The output head (${p.tensor}). It turns the last layer into a guess at the next word.`, 'In some models it is the same table as the index box.'] };
+        case 'desk': return { title: 'Working space', simplified: true, lines: [`${p.ctx.toLocaleString()} tokens read at once: the context.`, 'Each line is a doubling.'] };
+        case 'book': return { title: 'Your book', lines: [book.chars ? `${book.name || 'A file'}: ${book.chars.toLocaleString()} characters, read in ${book.passages} ${book.passages === 1 ? 'passage' : 'passages'}.` : 'A book or notes you give as a file. The helper reads it to write lessons.'] };
+        case 'helper': return { title: 'Helper model', simplified: true, lines: [helper ? `${helper} writes every lesson card${exercise ? `, following the exercise "${exercise.name}"` : ''}.` : 'An open model of yours that writes every lesson card. None is chosen yet.'] };
+        case 'tray': return { title: 'Lesson cards', simplified: true, lines: [lab?.lessons.length ? `${lab.teach} to learn from, ${lab.held} kept for the exam.` : 'None written yet. Each card is one question and its answer, written by the helper.', 'A card in the stack stands for several. Its mark is its exercise.'] };
+        case 'exam': return { title: 'Exam desk', lines: [tests.length ? `Showing ${side} training. Drag the handle to compare.` : 'The same questions, before and after training.'] };
+        case 'bead': return p.test ? { title: p.test.name, lines: [`${p.test.before}% before, ${p.test.after}% after.`, p.test.about] } : { title: 'Exam desk', lines: [] };
+        case 'blank': return { title: 'A blank drawer', soon: 'Adding a layer is not built.', lines: [] };
+        case 'scratch': return { title: 'Blueprint', soon: 'A model from nothing is out of reach on one computer.', lines: [] };
+        default: return { title: '', lines: [] };
+    }
+};
+// The raw details of a thing, as rows of name and value.
+const labMeta = (p, { adapter, lab, book, shape, chosen, kind, helperOf, exercise, tests, job }) => {
+    switch (p.kind) {
+        case 'book': return book.chars ? [['file', book.name || 'unnamed'], ['type', (book.name.match(/\.([a-z0-9]+)$/i)?.[1] || 'text').toLowerCase()], ['size', book.bytes ? labBytes(book.bytes) : null], ['text', `${book.chars.toLocaleString()} characters`],
+            book.whole > book.chars ? ['cut from', `${book.whole.toLocaleString()} characters`] : null, ['passages', `${book.passages}, up to 1,800 characters each`]] : [['file', 'none']];
+        case 'helper': return [['model', helperOf?.name || 'none'], ['runs on', helperOf?.where], ['parameters', helperOf?.parameterSize], ['quantisation', helperOf?.quantization], ['context', helperOf?.contextLength ? `${helperOf.contextLength.toLocaleString()} tokens` : null],
+            ['exercise', exercise?.id], ['reads', exercise ? (exercise.needs === 'book' ? 'the book, passage by passage' : 'no book') : null], ['writes', '5 cards a turn, 1 kept for the exam']];
+        case 'cabinet': return shape.model ? [['model', shape.model], ['original', chosen?.source], ['parameters', shape.params.toLocaleString()], ['quantisation', chosen?.quantization], ['file', chosen?.sizeMb ? labBytes(chosen.sizeMb * 1048576) : null], ['layers', shape.blocks],
+            ['width', shape.width.toLocaleString()], ['heads', `${shape.heads} (${shape.kv} key/value)`], ['feed-forward', shape.ffn.toLocaleString()], ['context', `${shape.ctx.toLocaleString()} tokens`], shape.vocab ? ['vocabulary', shape.vocab.toLocaleString()] : null,
+            lab ? ['new name', lab.name] : null, ['kind', kind], job ? ['training', job.status] : null, adapter ? ['adapter', `r ${adapter.r}, ${labCount(adapter.all)} numbers`] : null] : [['model', 'none chosen']];
+        case 'drawer': case 'folder': return p.files.map((file) => [file.tensor, labShape(file.rows, file.cols)]);
+        case 'file': return [['tensor', p.tensor], ['shape', labShape(p.rows, p.cols)], ['numbers', p.params.toLocaleString()], ['layer', p.layer], ['part', p.part === 'ffn' ? 'feed-forward' : 'attention'],
+            ...(adapter?.reached.includes(p.name) ? [['lora_A', labShape(adapter.r, p.cols)], ['lora_B', labShape(p.rows, adapter.r)]] : [])];
+        case 'words': return [['tensor', p.tensor], ['shape', p.vocab ? labShape(p.vocab, p.width) : `vocabulary × ${p.width.toLocaleString()}`], ['numbers', Math.round(p.params).toLocaleString()]];
+        case 'guess': return [['tensor', p.tensor], ['shape', p.vocab ? labShape(p.vocab, p.width) : `vocabulary × ${p.width.toLocaleString()}`]];
+        case 'desk': return [['context', `${p.ctx.toLocaleString()} tokens`]];
+        case 'tray': return [['cards', lab?.lessons.length || 0], ['to learn', lab?.teach || 0], ['held back', lab?.held || 0], ...Object.entries(lab?.counts || {}).map(([id, count]) => [id, `${count} cards`])];
+        case 'exam': return tests.map((test) => [test.id, `${test.before}% → ${test.after}% (${test.right.after} of ${test.of})`]);
+        case 'bead': return p.test ? [['test', p.test.id], ['before', `${p.test.before}% (${p.test.right.before} of ${p.test.of})`], ['after', `${p.test.after}% (${p.test.right.after} of ${p.test.of})`]] : [];
+        default: return [];
+    }
+};
+const LabSay = ({ say, onClose }) => (
+    <Container layout="flex-column" gap="xs" padding="none" width="100%" minWidth="0">
+        <Container layout="flex" align="center" gap="xs" padding="none" width="100%" wrap={false}>
+            <Container layout="flex" align="center" gap="xs" padding="none" flexFill minWidth="0">
+                <Typography size="xs" weight="semibold">{say.title}</Typography>
+                {say.simplified && <Badge size="xxs" color="tertiary" title="Drawn simpler than it is">Simplified</Badge>}
+                {say.soon && <Badge size="xxs" color="warning">Not yet</Badge>}
             </Container>
-        ))}
+            {onClose && <Button size="xxs" flat round title="Close" aria-label="Close" onClick={onClose}><Icon name="FiX" size="xs" /></Button>}
+        </Container>
+        {say.soon && <Typography as="p" size="xxs" color="muted">{say.soon}</Typography>}
+        {say.lines.filter(Boolean).map((line) => <Typography key={line} as="p" size="xxs">{line}</Typography>)}
     </Container>
 );
-
-const LabTab = ({ installed }) => {
-    const [part, setPart] = useState('inside');
-    const [modelName, setModelName] = useState('qwen3:8b');
-    const [helper, setHelper] = useState('');
-    const shape = LAB_MODELS.find((one) => one.model === modelName) || LAB_MODELS[0];
-    const helpers = useMemo(() => [
-        ...(installed?.models || []).map((one) => `${one.name} on this computer`),
-        'Cloud (uses credit)',
-        'A rented card (uses credit)'
-    ], [installed]);
-    const chosenHelper = helper || helpers[0];
-    const modelPicker = (
-        <Select size="sm" label="Model" value={modelName} onChange={(value) => setModelName(String(value))} width="260px"
-            options={LAB_MODELS.map((one) => ({ value: one.model, label: `${one.model} · ${labCount(one.params)}` }))} />
-    );
+const LabMeta = ({ rows, wide = false }) => {
+    const shown = rows.filter((row) => row && row[1] !== null && row[1] !== undefined && row[1] !== '');
+    if (!shown.length) return null;
     return (
-        <Container layout="flex-column" gap="xl" padding="none" width="100%" minWidth="0">
-            <Card layout="flex" align="center" justify="between" gap="md" padding="md" width="100%">
-                <Container layout="flex-column" gap="xs" padding="none" minWidth="0">
-                    <Container layout="flex" align="center" gap="sm" padding="none"><Typography size="md" weight="semibold">Training Lab</Typography><Badge size="xs" color="warning">Prototype</Badge></Container>
-                    <Typography size="xs" color="muted">Take a model apart, teach it, change its parts, build a tiny one. Nothing here trains yet: it shows how the finished Lab would work.</Typography>
+        <Container layout="flex-column" gap="none" padding="xs" width="100%" backgroundColor="surface-alt" aria-label="Raw details">
+            {shown.map(([name, value]) => (
+                <Container key={name} layout="flex" align="start" gap="sm" padding="none" width="100%" wrap={false}>
+                    <Container padding="none" width={wide ? '190px' : '96px'} minWidth={wide ? '190px' : '96px'}><Typography size="xxs" font="monospace" color="muted">{name}</Typography></Container>
+                    <Container padding="none" flexFill minWidth="0"><Typography size="xxs" font="monospace">{String(value)}</Typography></Container>
                 </Container>
-            </Card>
-            <ButtonGroup size="sm" justify="start" selectable={false} wrap>
-                {LAB_PARTS.map((one) => (
-                    <Button key={one.id} size="sm" selected={part === one.id} onClick={() => setPart(one.id)}><Icon name={one.icon} size="xs" />{one.label}</Button>
-                ))}
-            </ButtonGroup>
+            ))}
+        </Container>
+    );
+};
 
-            {part === 'inside' && (
-                <Container layout="grid" columns={2} gap="xl" padding="none" width="100%">
-                    <Container layout="flex-column" gap="md" padding="none" minWidth="0">
-                        {modelPicker}
-                        <Typography size="sm">Every model you run is a stack of the same block repeated. Words come in at the bottom as numbers from the word table, rise through every block, and the top layer turns them back into a guess at the next word.</Typography>
-                        <Container layout="grid" columns={2} gap="sm" padding="none" width="100%">
-                            <Stat label="Blocks" value={shape.blocks} note="each the same shape" />
-                            <Stat label="Parameters" value={labCount(shape.params)} />
-                            <Stat label="Numbers per word" value={shape.width.toLocaleString()} />
-                            <Stat label="Reads at once" value={`${shape.ctx.toLocaleString()} tokens`} />
+// The scene is plain figure code: the Hairline kernel and the solidline kit are loaded once, the scene is evaluated with
+// them and mounted into the stage, and what the person does in it comes back as callbacks.
+const labSources = new Map();
+const labSource = (path) => {
+    if (!labSources.has(path)) {
+        const request = fetch(path).then((reply) => {
+            if (!reply.ok) throw new Error('missing');
+            return reply.text();
+        });
+        labSources.set(path, request);
+        request.catch(() => labSources.delete(path));
+    }
+    return labSources.get(path);
+};
+let labKit = null;
+const loadLabKit = (HL) => {
+    if (!labKit) labKit = labSource('/figures/solid.js').then((code) => new Function(`${code}\nreturn SolidKit;`)()(HL));
+    return labKit;
+};
+const useLabStyle = () => useEffect(() => {
+    if (document.querySelector('style[data-lab-style]')) return;
+    const style = document.createElement('style');
+    style.setAttribute('data-lab-style', '');
+    style.textContent = LAB_STYLE;
+    document.head.appendChild(style);
+}, []);
+
+// Where a Genie of this size goes for a thing drawn in this screen box: under it, else beside it, always on screen.
+// The answer is the point a Genie hangs from, which opens away from the nearest corner of the window.
+const labPlace = (box, width, height) => {
+    const vw = window.innerWidth, vh = window.innerHeight, pad = 12, [x0, y0, x1, y1] = box;
+    const within = (x) => Math.max(pad, Math.min(vw - pad - width, x));
+    let x = within((x0 + x1) / 2 - width / 2), y = y1 + 10;
+    if (y + height > vh - pad) {
+        if (x1 + 14 + width <= vw - pad) { x = x1 + 14; y = y0; }
+        else if (x0 - 14 - width >= pad) { x = x0 - 14 - width; y = y0; }
+        else y = vh - pad - height;
+    }
+    y = Math.max(pad + 8, Math.min(vh - pad - height, y));
+    return [Math.round(x < vw / 2 ? x : x + width), Math.round(y - 8 < vh / 2 ? y - 8 : y + height + 8)];
+};
+
+// The room, its labels, and the two Genies: one beside the thing pointed at or chosen, and one more for a thing pointed
+// at while another is chosen. Labels are the page's own text, put where the scene says each thing is.
+const LabScene = ({ data, stage, level, first, labels, drops, panel, hint, calls, figure }) => {
+    const host = useRef(null);
+    const marks = useRef(null);
+    const drop = useRef(null);
+    const panelAt = useRef(null);
+    const hintAt = useRef(null);
+    const live = useRef({});
+    const [failed, setFailed] = useState(false);
+    const [dragging, setDragging] = useState(null);
+    const [seen, setSeen] = useState({ panel: false, hint: false });
+    live.current = { ...calls, data, stage, level, first, dragging, drops, panel, hint };
+    const place = useCallback(() => {
+        const now = live.current, shown = now.level ? LAB_SHOWN.level : LAB_SHOWN[now.stage] || [];
+        const at = Object.fromEntries((figure.current?.anchors() || []).map((one) => [one.id, one]));
+        for (const node of marks.current?.children || []) {
+            const one = at[node.dataset.id], on = Boolean(one?.on) && shown.includes(node.dataset.id) && !now.dragging;
+            node.toggleAttribute('data-off', !on);
+            if (on) node.style.transform = `translate(${Math.round(one.x)}px, ${Math.round(one.y)}px) translate(-50%, -130%)`;
+        }
+        const target = now.dragging && (now.dragging.over || now.dragging.targets[0]), to = at[{ helper: 'helper', model: 'model', exam: 'exam' }[target]];
+        if (drop.current) {
+            drop.current.toggleAttribute('data-off', !to);
+            if (to) drop.current.style.transform = `translate(${Math.round(to.x)}px, ${Math.round(to.y)}px) translate(-50%, -150%)`;
+        }
+        // Each Genie hangs from a point this puts beside its thing; a Genie reads its place again when the page scrolls.
+        let moved = false;
+        const next = { panel: false, hint: false };
+        for (const [name, node, box] of [['panel', panelAt.current, now.panel && (now.panel.pinned ? at.sel : at.hov)], ['hint', hintAt.current, now.hint && at.hov]]) {
+            if (!node || !box) continue;
+            const genie = document.querySelector(`[data-lab-genie="${name}"]`);
+            const [x, y] = labPlace(box.box, genie?.offsetWidth || 280, genie?.offsetHeight || 120);
+            next[name] = true;
+            if (node.dataset.at === `${x},${y}`) continue;
+            node.dataset.at = `${x},${y}`;
+            node.style.transform = `translate(${x}px, ${y}px)`;
+            moved = true;
+        }
+        setSeen((was) => (was.panel === next.panel && was.hint === next.hint ? was : next));
+        if (moved) window.dispatchEvent(new Event('scroll'));
+    }, [figure]);
+    useEffect(() => {
+        let alive = true;
+        loadHairline()
+            .then((HL) => Promise.all([HL, loadLabKit(HL), labSource('/training/lab.js')]))
+            .then(([HL, S, code]) => {
+                if (!alive || !host.current) return;
+                const mount = new Function('HL', 'S', `${code}\nreturn mount;`)(HL, S);
+                figure.current = mount({ HL, S, host: host.current, data: { ...live.current.data, stage: live.current.stage }, on: {
+                    pick: (value) => live.current.onPick(value),
+                    hover: (value) => live.current.onHover(value),
+                    change: (value) => live.current.onChange(value),
+                    drag: (value) => setDragging(value),
+                    drop: (value) => live.current.onDrop(value),
+                    accepts: (what) => live.current.accepts(what),
+                    frame: () => place()
+                } });
+                figure.current.select(live.current.first);
+                place();
+            })
+            .catch(() => { if (alive) setFailed(true); });
+        return () => {
+            alive = false;
+            if (figure.current) figure.current.destroy();
+            figure.current = null;
+        };
+        // The scene is mounted once; later changes of the data go through update below.
+        // eslint-disable-next-line react-hooks/exhaustive-deps
+    }, []);
+    useEffect(() => { if (figure.current) figure.current.update({ ...data, stage }); }, [data, figure]);
+    // A step glides the camera to its part of the room and opens the Genie of the thing it is about.
+    useEffect(() => {
+        if (!figure.current) return;
+        figure.current.stage(stage);
+        figure.current.select(live.current.first);
+    }, [stage, figure]);
+    useEffect(() => { place(); });
+    // A Genie that changes size is put again, since where it goes depends on its size.
+    useEffect(() => {
+        const sizes = new ResizeObserver(() => place());
+        for (const genie of document.querySelectorAll('[data-lab-genie]')) sizes.observe(genie);
+        return () => sizes.disconnect();
+    }, [place]);
+    const into = dragging && (dragging.over || dragging.targets[0]);
+    const wide = 'min(360px, calc(100vw - 24px))';
+    return (
+        <>
+            <div data-lab="stage">{failed ? <Typography size="xs" color="muted">The drawing could not be loaded.</Typography> : <div ref={host} />}</div>
+            <div data-lab="labels" ref={marks} aria-hidden="true">
+                {Object.entries(labels).map(([id, text]) => <span key={id} data-lab="label" data-id={id} data-off="">{text}</span>)}
+            </div>
+            <div data-lab="float">
+                <span ref={drop} data-lab="drop" data-off="" {...(dragging?.over ? { 'data-over': '' } : {})} role="status">{into ? drops[`${dragging.what}:${into}`] || '' : ''}</span>
+                <span ref={panelAt} data-lab="at" />
+                <span ref={hintAt} data-lab="at" />
+            </div>
+            <Genie visible={Boolean(panel) && seen.panel && !dragging} triggerRef={panelAt} role="group" ariaLabel={panel?.title || 'About this part of the Lab'} padding="md" gap="sm" layout="flex-column" width={panel?.pinned ? wide : '260px'} maxHeight="40vh"
+                resizable={false} closeOnClickOutside={false} closeOnEscape={Boolean(panel?.pinned)} onClose={calls.onClose} data-lab-genie="panel" {...(panel?.pinned ? {} : { 'data-lab-hint': '' })}>
+                {panel?.content}
+            </Genie>
+            <Genie visible={Boolean(hint) && seen.hint && !dragging} triggerRef={hintAt} role="tooltip" padding="md" width="260px" resizable={false} closeOnClickOutside={false} closeOnEscape={false} data-lab-genie="hint" data-lab-hint="">
+                {hint?.content}
+            </Genie>
+        </>
+    );
+};
+
+// One lesson card, as the person reads it; its pencil opens the two fields to change it.
+const LabLesson = ({ lesson, locked, onSave, onRemove }) => {
+    const [card, setCard] = useState({ question: lesson.question, answer: lesson.answer });
+    const changed = card.question.trim() !== lesson.question || card.answer.trim() !== lesson.answer;
+    return (
+        <Container layout="flex" wrap={false} align="start" gap="xs" padding="none" width="100%">
+            <Container layout="flex-column" gap="none" padding="none" flexFill minWidth="0">
+                <Typography as="p" size="xxs" weight="semibold">{lesson.question}</Typography>
+                <Typography as="p" size="xxs" color="muted">{lesson.answer}</Typography>
+                {(lesson.held || lesson.edited) && (
+                    <Container layout="flex" gap="xs" padding="none">
+                        {lesson.held && <Badge size="xxs" color="tertiary" title="Not trained on. Asked in the exam instead.">Kept for the exam</Badge>}
+                        {lesson.edited && <Badge size="xxs">Changed by you</Badge>}
+                    </Container>
+                )}
+            </Container>
+            {!locked && (
+                <Button size="xxs" flat title="Change this card" aria-label={`Change the card: ${lesson.question}`} genieTrigger="click" genie={{ trigger: 'click', variant: 'popover', width: '340px', padding: 'md', content: (
+                    <Container layout="flex-column" gap="sm" padding="none" width="100%">
+                        <Input size="sm" label="Question" multiline rows={2} value={card.question} onChange={(event) => setCard((now) => ({ ...now, question: event.target.value }))} />
+                        <Input size="sm" label="Answer" multiline rows={4} value={card.answer} onChange={(event) => setCard((now) => ({ ...now, answer: event.target.value }))} />
+                        <Container layout="flex" justify="between" gap="sm" padding="none" width="100%">
+                            <Button size="xs" variant="ghost" color="error" onClick={() => onRemove(lesson)}><Icon name="FiTrash2" size="xs" />Remove</Button>
+                            <Button size="xs" color="primary" disabled={!changed || !card.question.trim() || !card.answer.trim()} onClick={() => onSave(lesson, { question: card.question.trim(), answer: card.answer.trim() })}>Save</Button>
                         </Container>
-                        <Typography size="sm"><b>Attention</b> looks back over the words so far and picks the ones that matter. <b>Feed-forward</b>, the wider chamber, is where most of what the model knows is kept. Point at a block to open it.</Typography>
-                        <Typography size="xs" color="muted">Shapes read from each model&apos;s own file on this computer. The finished Lab reads the model you pick, live, and adds &quot;Watch it think&quot;: each block&apos;s guess at the next word for a sentence you type, run on your own computer.</Typography>
                     </Container>
-                    <HairlineFigure folder="training" name="tower" title="The tower: a model's blocks" data={shape} />
-                </Container>
-            )}
-
-            {part === 'teach' && (
-                <Container layout="flex-column" gap="xl" padding="none" width="100%">
-                    <Container layout="grid" columns={3} gap="md" padding="none" width="100%">
-                        {LAB_TEACH.map((one) => (
-                            <Card key={one.id} layout="flex-column" gap="xs" padding="md" width="100%">
-                                <Container layout="flex" align="center" gap="sm" padding="none"><Icon name={one.icon} size="sm" color="primary" /><Typography size="md" weight="semibold">{one.title}</Typography></Container>
-                                <Typography size="sm">{one.text}</Typography>
-                                <Typography size="xs" color="muted">{`Good for: ${one.good}`}</Typography>
-                            </Card>
-                        ))}
-                    </Container>
-                    <Container layout="grid" columns={2} gap="xl" padding="none" width="100%">
-                        <Container layout="flex-column" gap="md" padding="none" minWidth="0">
-                            <Typography size="md" weight="semibold">The helper model</Typography>
-                            <Typography size="sm">A second model reads and checks for you. Pick any model you can use: one on your computers, a pool, Cloud or a rented card. It should be stronger than the model you train; Stage 6B&apos;s scores suggest which.</Typography>
-                            <Select size="sm" label="Helper" value={chosenHelper} onChange={(value) => setHelper(String(value))} width="100%" options={helpers.map((one) => ({ value: one, label: one }))} />
-                            <Container layout="flex-column" gap="xs" padding="none" width="100%">
-                                {LAB_HELPER.map(([role, text]) => (
-                                    <Typography key={role} size="sm"><b>{role}.</b> {text}</Typography>
-                                ))}
-                            </Container>
-                            <Typography size="xs" color="muted">Some models&apos; terms forbid using their answers to train another model; the helper is checked the same way as the model being trained.</Typography>
-                        </Container>
-                        <HairlineFigure folder="training" name="reader" title="The reader: a book turned into lessons" data={{ ...LAB_READER, helpers: [chosenHelper] }} />
-                    </Container>
-                    <Container layout="grid" columns={2} gap="xl" padding="none" width="100%">
-                        <Container layout="flex-column" gap="md" padding="none" minWidth="0">
-                            <Container layout="flex" align="center" gap="sm" padding="none"><Typography size="md" weight="semibold">The exam</Typography><Badge size="xs">Example numbers</Badge></Container>
-                            <Typography size="sm">Before and after training the model sits the same tests: questions from your book it never saw as lessons, 15 things it already knew, and Stage 6B&apos;s benchmarks. You see what it gained, and what it lost.</Typography>
-                            <Typography size="xs" color="muted">Slide Training to watch the after rack fill. A test that drops shows what training cost.</Typography>
-                        </Container>
-                        <HairlineFigure folder="training" name="exam" title="The exam: before and after" data={LAB_EXAM} />
-                    </Container>
-                </Container>
-            )}
-
-            {part === 'parts' && (
-                <Container layout="flex-column" gap="xl" padding="none" width="100%">
-                    <Container layout="grid" columns={2} gap="xl" padding="none" width="100%">
-                        <Container layout="flex-column" gap="md" padding="none" minWidth="0">
-                            {modelPicker}
-                            <Typography size="md" weight="semibold">Clip-ons and new blocks</Typography>
-                            <Typography size="sm"><b>Adapters</b> clip onto each block&apos;s attention and feed-forward parts; the model&apos;s own numbers never change, so you can keep several (your writing style, Mollama&apos;s tools, a book) and switch them on and off. Turn on Clip-ons to see where.</Typography>
-                            <Typography size="sm"><b>New blocks</b> are copies slotted into the stack that alone learn, so a new subject goes into them and what the model knew stays put. Slide New blocks to add them.</Typography>
-                        </Container>
-                        <HairlineFigure folder="training" name="tower" title="Adapters and new blocks" data={shape} />
-                    </Container>
-                    <Container layout="grid" columns={3} gap="md" padding="none" width="100%">
-                        <Card layout="flex-column" gap="xs" padding="md" width="100%">
-                            <Container layout="flex" align="center" justify="between" gap="sm" padding="none"><Typography size="md" weight="semibold">Read more at once</Typography><Badge size="xs" color="success">In Soup</Badge></Container>
-                            <Typography size="sm">{`Stretches the model's sense of position, then trains it briefly on long texts: ${shape.ctx.toLocaleString()} tokens could become several times that.`}</Typography>
-                            <Typography size="xs" color="muted">Takes a lot of graphics memory: small models on 8 GB, larger ones on a rented card.</Typography>
-                        </Card>
-                        <Card layout="flex-column" gap="xs" padding="md" width="100%">
-                            <Container layout="flex" align="center" justify="between" gap="sm" padding="none"><Typography size="md" weight="semibold">Use tools</Typography><Badge size="xs" color="success">In Soup</Badge></Container>
-                            <Typography size="sm">Tool use is learned from examples, not added as a part: lessons made from Mollama&apos;s own good chats, when to call a function, when to call none, what to send.</Typography>
-                            <Typography size="xs" color="muted">Measured with Stage 6B&apos;s tool scores before and after.</Typography>
-                        </Card>
-                        <Card layout="flex-column" gap="xs" padding="md" width="100%">
-                            <Container layout="flex" align="center" justify="between" gap="sm" padding="none"><Typography size="md" weight="semibold">Mix two models</Typography><Badge size="xs" color="warning">To research</Badge></Container>
-                            <Typography size="sm">Blending two models of one family into one. Popular in the open-model community, with results that are hit and miss. Not in Soup.</Typography>
-                        </Card>
-                    </Container>
-                </Container>
-            )}
-
-            {part === 'scratch' && (
-                <Container layout="grid" columns={2} gap="xl" padding="none" width="100%">
-                    <Container layout="flex-column" gap="md" padding="none" minWidth="0">
-                        <Container layout="flex" align="center" gap="sm" padding="none"><Typography size="md" weight="semibold">A tiny model, from nothing</Typography><Badge size="xs">Example run</Badge></Container>
-                        <Typography size="sm">A model of 10 to 85 million parameters that starts knowing nothing and learns to write from one book, in about an hour on an 8 GB card. It will never be an assistant; the point is to watch how every model you use was made.</Typography>
-                        <Typography size="sm">Slide Training steps: the blocks are laid, then the weight of its mistakes sinks, fast at first and then slowly, while what it writes goes from random letters to simple sentences.</Typography>
-                        <Typography size="xs" color="muted">An 8B assistant took its maker over a million graphics-card hours and trillions of words. Soup has a template for training from scratch (pretrain).</Typography>
-                    </Container>
-                    <HairlineFigure folder="training" name="scratch" title="Built from scratch" data={LAB_SCRATCH} />
-                </Container>
-            )}
-
-            {part === 'soup' && (
-                <Container layout="grid" columns={2} gap="lg" padding="none" width="100%">
-                    {LAB_CAN.map((group) => (
-                        <Card key={group.title} layout="flex-column" gap="sm" padding="md" width="100%">
-                            <Typography size="md" weight="semibold">{group.title}</Typography>
-                            <LabRows rows={group.rows} icon={group.icon} color={group.color} />
-                        </Card>
-                    ))}
-                </Container>
+                ) }}><Icon name="FiEdit2" size="xs" /></Button>
             )}
         </Container>
+    );
+};
+
+const labStageOf = (lab) => {
+    if (!lab) return 'materials';
+    if (lab.training?.status === 'done' && lab.result !== 'thrown') return lab.exam.status === 'done' ? 'result' : 'exam';
+    if (lab.training && TRAIN_LIVE.includes(lab.training.status)) return 'train';
+    return lab.lessons?.length || lab.writing.status === 'writing' ? 'lessons' : 'materials';
+};
+const LabTab = ({ device, onSteps }) => {
+    const { success, error: notifyError, confirm } = useNotification();
+    const navigate = useNavigate();
+    useLabStyle();
+    const figure = useRef(null);
+    const bookFile = useRef(null);
+    const [about, setAbout] = useState(null);
+    const [lab, setLab] = useState(null);
+    const [models, setModels] = useState(null);
+    const [computers, setComputers] = useState([]);
+    const [computer, setComputer] = useState(null);
+    const [helpers, setHelpers] = useState([]);
+    const [form, setForm] = useState({ model: '', name: '', kind: 'facts', helper: '', book: { name: '', bytes: 0, text: '', chars: 0, whole: 0, passages: 0 } });
+    const [exercise, setExercise] = useState('subject');
+    const [more, setMore] = useState(false);
+    const [stage, setStage] = useState('materials');
+    const [pick, setPick] = useState(null);
+    const [hover, setHover] = useState(null);
+    const [side, setSide] = useState('before');
+    const [busy, setBusy] = useState(false);
+    const [reading, setReading] = useState(false);
+    const [narrow, setNarrow] = useState(() => window.innerWidth <= 760);
+    const fail = useCallback((error, text) => notifyError(describeError(error, text)), [notifyError]);
+
+    // The person's projects, and the newest one opened where it stands.
+    const open = useCallback((found) => { setLab(found); setStage(labStageOf(found)); if (found.writing.from) setExercise(found.writing.from); }, []);
+    useEffect(() => {
+        labService.list().then(async (result) => {
+            setAbout(result);
+            if (result.labs[0]) open((await labService.get(result.labs[0].id)).lab);
+        }).catch((error) => { setAbout({ labs: [], exercises: [], tests: [], limits: { least: 20 } }); fail(error, 'The Training Lab could not be read.'); });
+    }, [open, fail]);
+    // What can be trained on this computer, each with its shape, and every open model that can help.
+    useEffect(() => {
+        trainingService.list().then((result) => {
+            setComputers(result.computers);
+            setComputer((now) => now || (result.computers.find((one) => one.id === device?.id && one.ready) || result.computers.find((one) => one.ready) || result.computers[0])?.id || null);
+        }).catch(() => setComputers([]));
+    }, [device?.id]);
+    const pc = computers.find((one) => one.id === (lab ? lab.device : computer)) || null;
+    useEffect(() => {
+        if (!pc) { setModels({ computer: { ready: false, reason: 'Training runs on one of your own computers, through the desktop app. None is linked.' }, models: [] }); return; }
+        setModels(null);
+        trainingService.models(pc.id, form.kind).then(setModels).catch(() => setModels({ computer: { ready: false, reason: `${pc.name} did not answer.` }, models: [] }));
+    }, [pc?.id, pc?.name, form.kind]);
+    useEffect(() => {
+        deviceService.listPickable().then(async (result) => {
+            // An open model only: on a computer, a pool or a rented card, or on Cloud. A service joined with a key of one's own is left out.
+            const places = result.devices.filter((one) => one.online !== false && !one.paused && (one.kind !== 'cloud' || one.service === 'cloud' || one.provider === 'cloud'));
+            const lists = await Promise.all(places.map((one) => {
+                const where = one.kind === 'cloud' ? 'Cloud, uses credit' : one.rental ? `${one.name}, rented` : one.name;
+                return modelService.installedOn(one.id).then((answer) => (answer.models || []).filter((model) => model.canChat !== false).map((model) => ({ value: `${one.id}|${model.name}`, label: `${model.name} · ${where}`, name: model.name, where, parameterSize: model.parameterSize, quantization: model.quantization, contextLength: model.contextLength }))).catch(() => []);
+            }));
+            setHelpers(lists.flat());
+        }).catch(() => setHelpers([]));
+    }, [pc?.id]);
+    const id = lab?.id || null;
+    const reload = useCallback(() => (id ? labService.get(id).then((result) => setLab(result.lab)).catch(() => {}) : null), [id]);
+    const working = lab?.writing.status === 'writing' || lab?.exam.status === 'running' || (lab?.training && TRAIN_LIVE.includes(lab.training.status));
+    useEffect(() => {
+        const heard = (event) => { if (!event.detail?.id || event.detail.id === id) reload(); };
+        window.addEventListener('mollama-lab-changed', heard);
+        const timer = working ? setInterval(reload, 3000) : null;
+        return () => { window.removeEventListener('mollama-lab-changed', heard); clearInterval(timer); };
+    }, [id, reload, working]);
+    useEffect(() => {
+        const sized = () => setNarrow(window.innerWidth <= 760);
+        window.addEventListener('resize', sized);
+        return () => window.removeEventListener('resize', sized);
+    }, []);
+    // A training that ends moves the room on to the exam; nothing else changes the step by itself.
+    const trained = lab?.training?.status;
+    const wasTrained = useRef(trained);
+    useEffect(() => {
+        if (wasTrained.current && TRAIN_LIVE.includes(wasTrained.current) && trained === 'done') setStage('exam');
+        wasTrained.current = trained;
+    }, [trained]);
+
+    const ready = (models?.models || []).filter((one) => one.state === 'ready');
+    const chosen = lab ? (models?.models || []).find((one) => one.name === lab.model) : ready.find((one) => one.name === form.model);
+    const shape = chosen?.shape || LAB_EMPTY;
+    const exercises = about?.exercises || [];
+    const writing = lab?.writing.status === 'writing';
+    const exerciseNow = exercises.find((one) => one.id === (writing ? lab.writing.from : exercise)) || null;
+    const helperValue = lab ? `${lab.helper.device}|${lab.helper.model}` : form.helper;
+    const helperOf = helpers.find((one) => one.value === helperValue) || (lab ? { name: lab.helper.model } : null);
+    const helperName = helperOf?.name || '';
+    const adapter = lab?.training && lab.training.status !== 'failed' && lab.training.status !== 'stopped' && lab.result !== 'thrown' ? labAdapter(shape, lab.training.settings) : null;
+    const tests = lab?.exam.status === 'done' ? lab.exam.tests : [];
+    const least = about?.limits.least || 20;
+    const missing = lab ? null : !form.model ? 'Choose the model to train first: click the model.' : !/^[a-z0-9][a-z0-9-]{1,38}$/.test(form.name) ? 'Name the new model first: small letters, digits and hyphens. Click the model.' : !form.helper ? 'Choose a helper model.' : null;
+    const book = lab ? { ...lab.book, whole: 0 } : form.book;
+    const hasBook = book.chars > 0;
+    const locked = Boolean(working) || busy;
+    const level = pick?.kind === 'drawer' || pick?.kind === 'folder' || pick?.kind === 'file';
+    const job = lab?.training || null;
+    // Why the helper cannot write the chosen exercise right now, if it cannot.
+    const cannotWrite = locked ? 'Wait for what is running to end.' : missing || (!exerciseNow || exerciseNow.soon ? 'Choose an exercise.' : exerciseNow.needs === 'book' && !hasBook ? 'This exercise is written from your book. Give one first: click the book.' : null);
+
+    // Where each thing may be carried right now. The scene asks; what is not offered cannot be picked up.
+    const accepts = useCallback((what) => {
+        if (locked) return [];
+        if (what === 'book') return !cannotWrite && exerciseNow?.needs === 'book' && ['materials', 'lessons'].includes(stage) ? ['helper'] : [];
+        if (what === 'cards') return lab && lab.teach >= least && ['lessons', 'train'].includes(stage) ? ['model'] : [];
+        if (what === 'model') return lab?.training?.status === 'done' && lab.result !== 'thrown' && ['exam', 'result'].includes(stage) ? ['exam'] : [];
+        return [];
+    }, [locked, cannotWrite, exerciseNow, stage, lab, least]);
+
+    const act = async (work, text) => {
+        setBusy(true);
+        try {
+            return await work();
+        } catch (error) {
+            fail(error, text);
+            return null;
+        } finally {
+            setBusy(false);
+        }
+    };
+    // The project is made the first time the helper is asked to write.
+    const ensure = async () => {
+        if (lab) return lab;
+        const [helperDevice, helperModel] = form.helper.split('|');
+        let made = (await labService.create({ device: pc.id, model: form.model, name: form.name, kind: form.kind, helper: { device: helperDevice, model: helperModel } })).lab;
+        if (form.book.text) made = (await labService.update(made.id, { book: { name: form.book.name, bytes: form.book.bytes, text: form.book.text } })).lab;
+        return made;
+    };
+    const write = () => act(async () => {
+        const mine = await ensure();
+        setLab((await labService.write(mine.id, exerciseNow.id)).lab);
+        setStage('lessons');
+    }, 'The helper could not start.');
+    const train = () => act(async () => {
+        setLab((await labService.train(lab.id)).lab);
+        setStage('train');
+    }, 'Training could not start.');
+    const examine = () => act(async () => { setLab((await labService.exam(lab.id)).lab); setSide('before'); figure.current?.flip(0); }, 'The exam could not start.');
+    const onDrop = ({ on }) => {
+        if (on === 'helper') write();
+        else if (on === 'model') train();
+        else if (on === 'exam') examine();
+    };
+    // A book is a file: the server reads its text, and the project keeps it.
+    const readBook = async (event) => {
+        const file = event.target.files?.[0];
+        event.target.value = '';
+        if (!file) return;
+        setReading(true);
+        try {
+            const read = (await labService.readBook(file)).book;
+            if (lab) setLab((await labService.update(lab.id, { book: { name: read.name, bytes: read.bytes, text: read.text } })).lab);
+            else setForm((now) => ({ ...now, book: read }));
+            if (read.whole > read.chars) success(`${read.name} is longer than the Lab keeps: its first ${read.chars.toLocaleString()} characters are used.`);
+        } catch (error) {
+            fail(error, 'That file could not be read. Give a PDF, a Word document or a text file.');
+        } finally {
+            setReading(false);
+        }
+    };
+    const pickHelper = (value) => {
+        if (!lab) { setForm((now) => ({ ...now, helper: value })); return; }
+        const [helperDevice, helperModel] = value.split('|');
+        act(async () => setLab((await labService.update(lab.id, { helper: { device: helperDevice, model: helperModel } })).lab), 'The helper could not be changed.');
+    };
+    const pickExercise = (one) => {
+        setExercise(one.id);
+        if (!lab && one.kind) setForm((now) => ({ ...now, kind: one.kind }));
+    };
+    const decide = async (keep) => {
+        if (!keep && !await confirm(`Throw ${lab.name} away? It is removed from ${pc?.name || 'its computer'}.`, { confirmLabel: 'Throw away', color: 'error' })) return;
+        const done = await act(async () => (await labService.decide(lab.id, keep)).lab, 'That could not be done.');
+        if (!done) return;
+        setLab(done);
+        if (keep) success(`${lab.name} is kept among ${pc?.name || 'that computer'}'s models.`);
+        else setStage('materials');
+    };
+    const chat = () => act(async () => {
+        // Ollama lists a new model under its full name (name:latest), and a chat keeps only a model its computer lists.
+        const listed = (await modelService.installedOn(lab.device)).models || [];
+        const made = await chatService.create({ model: listed.find((one) => [lab.name, `${lab.name}:latest`].includes(one.name))?.name || lab.name, device: lab.device });
+        navigate(`/chat/${made.chat.id}`);
+    }, 'A chat could not be opened.');
+    const fresh = () => {
+        setLab(null); setStage('materials');
+        setForm((now) => ({ ...now, name: '', book: { name: '', bytes: 0, text: '', chars: 0, whole: 0, passages: 0 } }));
+        figure.current?.select('cabinet');
+    };
+    const remove = async () => {
+        if (!await confirm(`Remove the project ${lab.name}? Its lesson cards are deleted. A model already trained stays.`, { confirmLabel: 'Remove', color: 'error' })) return;
+        if (await act(async () => { await labService.remove(lab.id); return true; }, 'The project could not be removed.')) fresh();
+    };
+
+    // The cards in the tray, each with the mark of its exercise: one card a lesson until the stack is full.
+    const stack = lab ? Array.from({ length: Math.min(12, lab.lessons.length) }, (_, at) => exercises.findIndex((one) => one.id === lab.lessons[Math.floor((at * lab.lessons.length) / Math.min(12, lab.lessons.length))].from)).join() : '';
+    const tall = Math.round(window.innerHeight * 0.4);
+    const data = useMemo(() => ({
+        ...shape,
+        exercises, exercise: exerciseNow?.id || null, helper: { model: helperName }, writing, book: hasBook,
+        marks: stack ? stack.split(',').map(Number) : [], lessons: lab?.lessons.length || 0,
+        notes: adapter ? { attention: adapter.share } : null,
+        exam: { tests },
+        inset: narrow ? { t: 70, b: tall + 40 } : { l: 150, t: 30, r: 60, b: tall },
+        insetLevel: narrow ? { t: 70, b: tall + 40 } : { l: 150, t: 60, r: 400 }
+    // eslint-disable-next-line react-hooks/exhaustive-deps
+    }), [shape, exercises, exerciseNow?.id, stack, lab?.lessons.length, helperName, writing, hasBook, adapter?.share, tests, narrow, tall]);
+    const context = { adapter, lab, book, shape, chosen, kind: lab?.kind || form.kind, helper: helperName, helperOf, tests, exercise: exerciseNow, side, job };
+    const calls = {
+        onPick: (value) => { setPick(value); setHover(null); }, onHover: setHover, onDrop, accepts,
+        onChange: (change) => { if (change.exam) setSide(change.exam); },
+        onClose: () => { figure.current?.back(); }
+    };
+    useEffect(() => { if (figure.current) figure.current.update({}); }, [accepts]);
+    useEffect(() => { setHover(null); }, [stage]);
+
+    // The five steps are the Lab section's own buttons on the page's rail.
+    const at = LAB_STAGES.findIndex((one) => one.id === stage);
+    const reached = Math.max(LAB_STAGES.findIndex((one) => one.id === labStageOf(lab)), lab && lab.teach >= least ? 2 : 0);
+    useEffect(() => {
+        onSteps(LAB_STAGES.map((one, index) => {
+            const far = index > reached && index > at;
+            return { icon: one.icon, label: far ? `${one.label}: not reached yet` : `${one.label}: ${one.hint}`, selected: one.id === stage, disabled: far, onClick: () => setStage(one.id) };
+        }));
+    }, [stage, at, reached, onSteps]);
+    useEffect(() => () => onSteps(null), [onSteps]);
+
+    const set = (key) => (value) => setForm((now) => ({ ...now, [key]: value?.target ? value.target.value : value }));
+    const note = (text, color = 'muted') => (text ? <Typography as="p" size="xxs" color={color}>{text}</Typography> : null);
+    const [jobLabel, jobColor] = TRAIN_STATUS[job?.status] || TRAIN_STATUS.queued;
+    const first = stage === 'materials' ? (lab ? 'helper' : !form.model ? 'cabinet' : !form.helper ? 'helper' : !hasBook ? 'book' : 'helper') : LAB_FIRST[stage];
+
+    // What a chosen thing's Genie holds under its words: the form or the work of that part of the Lab.
+    const body = (p) => {
+        switch (p.kind) {
+            case 'book': return (
+                <>
+                    <Container layout="flex" align="center" justify="between" gap="sm" padding="none" width="100%" wrap={false}>
+                        <Typography size="xxs" color="muted">PDF, Word (.docx), text or Markdown</Typography>
+                        <Button size="xs" color="primary" disabled={locked || reading} onClick={() => bookFile.current?.click()}><Icon name="FiUpload" size="xs" />{reading ? 'Reading…' : hasBook ? 'Another file' : 'Choose a file'}</Button>
+                    </Container>
+                    {hasBook && note(exerciseNow?.needs === 'book' ? 'Carry the book onto the helper to have its lessons written.' : 'The chosen exercise needs no book. Choose "Know my subject" at the helper to use it.')}
+                </>
+            );
+            case 'helper': return (
+                <>
+                    <Select size="sm" label="Helper model" width="100%" placeholder="Choose an open model" value={helperValue} disabled={locked} options={helpers.map(({ value, label }) => ({ value, label }))} onChange={(value) => pickHelper(String(value))} />
+                    <Container layout="flex-column" gap="xs" padding="none" width="100%">
+                        <Typography size="xxs" weight="semibold">What to teach</Typography>
+                        <ButtonGroup size="xs" selectable={false} wrap justify="start">
+                            {exercises.filter((one) => !one.soon).map((one) => (
+                                <Button key={one.id} size="xs" selected={one.id === exerciseNow?.id} disabled={locked} title={one.teaches} onClick={() => pickExercise(one)}>
+                                    {one.name}{lab?.counts?.[one.id] ? <Badge size="xxs" color="success">{lab.counts[one.id]}</Badge> : null}
+                                </Button>
+                            ))}
+                        </ButtonGroup>
+                        {exerciseNow && note(`${exerciseNow.teaches} ${exerciseNow.needs === 'book' ? 'Written from your book.' : 'Needs no book.'}`)}
+                    </Container>
+                    {writing ? (
+                        <Container layout="flex" align="center" gap="sm" padding="none" width="100%" wrap={false}>
+                            <Container padding="none" flexFill minWidth="0"><ProgressBar size="xs" width="100%" value={lab.writing.done} max={Math.max(1, lab.writing.of)} color="primary" aria-label="Lessons being written" /></Container>
+                            <Typography size="xxs" color="muted">{`${lab.writing.done} of ${lab.writing.of || '…'}`}</Typography>
+                            <Button size="xxs" variant="ghost" color="error" onClick={() => act(async () => setLab((await labService.stopWriting(lab.id)).lab), 'It could not be stopped.')}>Stop</Button>
+                        </Container>
+                    ) : (
+                        <Container layout="flex" align="center" justify="between" gap="sm" padding="none" width="100%" wrap={false}>
+                            <Typography size="xxs" color={cannotWrite ? 'warning' : 'muted'}>{cannotWrite || (exerciseNow?.needs === 'book' ? 'Or carry the book onto the helper.' : '')}</Typography>
+                            <Button size="xs" color="primary" disabled={Boolean(cannotWrite)} onClick={write}><Icon name="FiEdit3" size="xs" />Write lessons</Button>
+                        </Container>
+                    )}
+                    {note('An exercise is the kind of lesson. Following it, the helper writes the lesson cards: the questions and answers the model learns from.')}
+                    {lab?.writing.status === 'failed' && note(lab.writing.detail, 'error')}
+                    <Button size="xxs" flat onClick={() => setMore((now) => !now)}><Icon name={more ? 'FiChevronDown' : 'FiChevronRight'} size="xs" />{`${exercises.filter((one) => one.soon).length} more exercises are not built yet`}</Button>
+                    {more && exercises.filter((one) => one.soon).map((one) => <Typography key={one.id} as="p" size="xxs" color="muted">{`${one.name}: ${one.soon.replace(/^Not yet: /, '')}`}</Typography>)}
+                </>
+            );
+            case 'tray': return lab?.lessons.length || writing ? (
+                <>
+                    {note(writing ? `${lab.helper.model} is writing them now.` : lab.writing.detail, lab.writing.status === 'failed' ? 'error' : 'muted')}
+                    {!writing && lab.teach < least && note(`Training needs ${least} to learn from. Have the helper write another exercise.`, 'warning')}
+                    {!writing && lab.teach >= least && note('Read them, change what is wrong, then carry the cards onto the model to train.')}
+                    <Container layout="flex-column" gap="sm" padding="none" width="100%">
+                        {lab.lessons.map((lesson) => (
+                            <LabLesson key={lesson.id} lesson={lesson} locked={locked}
+                                onSave={(one, card) => act(async () => setLab((await labService.editLesson(lab.id, one.id, card)).lab), 'The card could not be changed.')}
+                                onRemove={(one) => act(async () => setLab((await labService.removeLesson(lab.id, one.id)).lab), 'The card could not be removed.')} />
+                        ))}
+                    </Container>
+                </>
+            ) : note('Choose an exercise at the helper and have it write.');
+            case 'cabinet': return lab ? (
+                <>
+                    {job && <Container layout="flex" align="center" gap="xs" padding="none"><Badge size="xxs" color={jobColor}>{jobLabel}</Badge>{lab.result === 'kept' && <Badge size="xxs" color="success">Kept</Badge>}</Container>}
+                    {!job && note(lab.teach >= least ? 'Carry the lesson cards onto the model to train it.' : `Training needs ${least} lesson cards. There are ${lab.teach}.`)}
+                    {job && TRAIN_LIVE.includes(job.status) && (
+                        <>
+                            <ProgressBar size="xs" width="100%" value={job.percent} color="primary" aria-label="Training" />
+                            {note([job.stage, job.loss ? `error ${job.loss}` : null, job.seconds ? spanOf(job.seconds) : null].filter(Boolean).join(' · '))}
+                            <Button size="xs" variant="ghost" color="error" onClick={async () => { if (await confirm(`Stop training ${lab.name}? What it learned so far is thrown away.`, { confirmLabel: 'Stop', color: 'error' })) act(async () => { await trainingService.stop(job.id); await reload(); }, 'It could not be stopped.'); }}>Stop</Button>
+                        </>
+                    )}
+                    {job && ['failed', 'stopped'].includes(job.status) && note(job.detail, 'error')}
+                    {job?.status === 'done' && note(`Trained in ${spanOf(job.seconds || 0)}. ${lab.exam.status === 'done' ? '' : 'Carry the model onto the exam desk.'}`)}
+                    {adapter && note(`Note sheets (an adapter of size ${adapter.r}): ${labCount(adapter.all)} numbers learn, on ${adapter.every ? 'every matrix' : 'attention\'s query and value'} of all ${shape.blocks} layers. The model's own ${labCount(shape.params)} stay.`)}
+                    {job?.status === 'done' && stage === 'train' && <Button size="xs" color="primary" onClick={() => setStage('exam')}>To the exam<Icon name="FiArrowRight" size="xs" /></Button>}
+                    {job?.status === 'done' && lab.result !== 'thrown' && lab.exam.status === 'done' && (
+                        <Container layout="flex" gap="xs" padding="none" width="100%">
+                            <Button size="xs" color="primary" disabled={locked || lab.result === 'kept'} onClick={() => decide(true)}><Icon name="FiCheck" size="xs" />Keep</Button>
+                            <Button size="xs" disabled={locked} onClick={chat}><Icon name="FiMessageSquare" size="xs" />Try in a chat</Button>
+                            <Button size="xs" variant="ghost" color="error" disabled={locked} onClick={() => decide(false)}><Icon name="FiTrash2" size="xs" />Throw away</Button>
+                        </Container>
+                    )}
+                    <Container layout="flex" justify="between" gap="xs" padding="none" width="100%">
+                        <Button size="xxs" flat disabled={locked} onClick={fresh}><Icon name="FiPlus" size="xs" />New project</Button>
+                        <Button size="xxs" flat color="error" disabled={locked} onClick={remove}>Remove project</Button>
+                    </Container>
+                </>
+            ) : (
+                <>
+                    {models && !models.computer?.ready && note(models.computer?.reason || 'This computer cannot train.', 'warning')}
+                    {computers.length > 1 && <Select size="sm" label="Computer that trains" width="100%" value={computer || ''} options={computers.map((one) => ({ value: one.id, label: one.ready ? one.name : `${one.name} · cannot train` }))} onChange={(value) => { setComputer(String(value)); setForm((now) => ({ ...now, model: '' })); }} />}
+                    <Select size="sm" label="Model to train" width="100%" placeholder={models ? 'Choose a model' : 'Reading the models…'} value={form.model} options={ready.map((one) => ({ value: one.name, label: `${one.name} · ${labCount(one.parameters)}` }))}
+                        onChange={(value) => setForm((now) => ({ ...now, model: String(value), name: now.name || `my-${String(value).replace(/[^a-z0-9]+/gi, '-').toLowerCase().replace(/^-+|-+$/g, '').slice(0, 30)}` }))}
+                        helpText={models && models.models.length > ready.length ? `${models.models.length - ready.length} more on this computer cannot be trained here. The Train section says why.` : ''} />
+                    <Input size="sm" label="Name of the new model" value={form.name} onChange={set('name')} />
+                    <ButtonGroup size="xs" selectable={false} justify="start">
+                        <Button size="xs" selected={form.kind === 'facts'} title="Things to know. Learns far more, and may cost a little of what it knew." onClick={() => set('kind')('facts')}>Facts</Button>
+                        <Button size="xs" selected={form.kind === 'habits'} title="How to behave and what shape to answer in. What it knew stays whole." onClick={() => set('kind')('habits')}>Habits</Button>
+                    </ButtonGroup>
+                </>
+            );
+            case 'exam': case 'bead': return lab ? (
+                <>
+                    {lab.exam.status === 'idle' && note(job?.status === 'done' ? 'Carry the model onto the exam desk.' : 'The model sits its exam once it is trained.')}
+                    {lab.exam.status === 'running' && (
+                        <>
+                            <ProgressBar size="xs" width="100%" value={lab.exam.percent} color="primary" aria-label="The exam" />
+                            {note(lab.exam.stage)}
+                        </>
+                    )}
+                    {lab.exam.status === 'failed' && note(lab.exam.detail, 'error')}
+                    {p.kind === 'exam' && tests.map((test) => {
+                        const change = test.after - test.before, shown = side === 'after' ? test.after : test.before;
+                        return (
+                            <Container key={test.id} layout="flex" align="center" gap="sm" padding="none" width="100%" wrap={false} title={test.about}>
+                                <Container padding="none" width="96px" minWidth="96px"><Typography size="xxs">{test.name}</Typography></Container>
+                                <Container padding="none" flexFill minWidth="0"><ProgressBar size="xs" width="100%" value={shown} color={side === 'after' && change > 0 ? 'success' : side === 'after' && change < 0 ? 'warning' : 'primary'} aria-label={`${test.name}: ${shown}%`} /></Container>
+                                <Container padding="none" width="84px" minWidth="84px"><Typography size="xxs" align="right" color={change > 0 ? 'success' : change < 0 ? 'warning' : 'muted'}>{`${test.before}% → ${test.after}%`}</Typography></Container>
+                            </Container>
+                        );
+                    })}
+                    {p.kind === 'exam' && lab.exam.status === 'done' && stage === 'exam' && <Button size="xs" color="primary" onClick={() => setStage('result')}>To the result<Icon name="FiArrowRight" size="xs" /></Button>}
+                </>
+            ) : note('The model sits its exam once it is trained.');
+            default: return null;
+        }
+    };
+    const thing = pick || hover;
+    const say = thing ? labSay(thing, context) : null;
+    const panel = !thing || !say.title ? null : {
+        key: thing.key, pinned: Boolean(pick), title: say.title,
+        content: pick ? (
+            <>
+                <LabSay say={say} onClose={calls.onClose} />
+                {about === null ? note('Reading the Lab…') : body(pick)}
+                <LabMeta rows={labMeta(pick, context)} wide={pick.kind === 'drawer' || pick.kind === 'folder'} />
+            </>
+        ) : <LabSay say={say} />
+    };
+    const aside = pick && hover && hover.key !== pick.key ? labSay(hover, context) : null;
+    const labels = {
+        ...LAB_LABELS,
+        book: hasBook ? book.name || 'Your book' : 'Your book · none yet', helper: helperName ? `Helper · ${helperName}` : 'Helper · not chosen',
+        recipe: exerciseNow ? `Exercise · ${exerciseNow.name}` : 'Exercise', tray: lab?.lessons.length ? `Lesson cards · ${lab.lessons.length}` : 'Lesson cards',
+        model: lab ? `${lab.model} → ${lab.name}` : shape.model || 'The model · not chosen'
+    };
+    const drops = { ...LAB_DROPS, 'book:helper': `Drop to have the helper write "${exerciseNow?.name || 'lessons'}" from this book` };
+    return (
+        <>
+            <LabScene data={data} stage={stage} level={level} first={first} labels={labels} drops={drops} panel={panel} hint={aside?.title ? { content: <LabSay say={aside} /> } : null} calls={calls} figure={figure} />
+            <Input ref={bookFile} type="file" hidden accept={LAB_BOOKS} onChange={readBook} />
+        </>
     );
 };
 
@@ -519,7 +994,7 @@ const TABS = [
     { id: 'discover', label: 'Download', icon: 'FiDownloadCloud', about: 'Models you can download onto this computer' },
     { id: 'installed', label: 'Installed', icon: 'FiHardDrive', about: 'The models already on this computer' },
     { id: 'train', label: 'Train', icon: 'FaDumbbell', about: 'Teach a model on this computer' },
-    { id: 'lab', label: 'Training Lab', icon: 'FiLayers', about: 'Prototype: take a model apart, teach it, change its parts' },
+    { id: 'lab', label: 'Training Lab', icon: 'FiLayers', about: 'From a book to a trained model, step by step, in one drawing' },
     { id: 'online', label: 'Online', icon: 'FiGlobe', about: 'Models that run online: cloud models and your own keys' }
 ];
 const PROVIDER_ICONS = { ollama: 'SiOllama', anthropic: 'SiAnthropic', openai: 'FiZap', google: 'SiGooglegemini', moonshot: 'FiMoon', deepseek: 'SiDeepseek', xai: 'SiX', mistral: 'SiMistralai', openrouter: 'SiOpenrouter', groq: 'FiCpu', cerebras: 'FiCpu' };
@@ -1562,7 +2037,7 @@ const InstalledTab = ({ installed, canManage, onDelete, elsewhere = {} }) => {
 
 const ModelsPage = () => {
     const { success, error: notifyError, confirm } = useNotification();
-    const [tab, setTab] = useState('discover');
+    const [tab, setTab] = useState(() => TABS.find((option) => option.id === new URLSearchParams(window.location.search).get('tab'))?.id || 'discover');
     const guide = useGuide();
     const [devices, setDevices] = useState(null);
     const [device, setDevice] = useState(null);
@@ -1793,6 +2268,7 @@ const ModelsPage = () => {
     };
 
     const ollamaUp = installed ? installed.ollamaAvailable : true;
+    const [labSteps, setLabSteps] = useState(null);
     const counts = useMemo(() => ({ installed: installed?.models.length ?? null }), [installed]);
 
     // The sections, down the left edge of the screen; what this computer holds, down the right edge.
@@ -1801,7 +2277,8 @@ const ModelsPage = () => {
         label: `${option.label}${option.id === 'installed' && counts.installed !== null ? ` (${counts.installed})` : ''}: ${option.about}`,
         selected: tab === option.id,
         onClick: () => setTab(option.id),
-        tip: guide.tip(`models.${option.id}`)
+        tip: guide.tip(`models.${option.id}`),
+        children: option.id === 'lab' && tab === 'lab' ? labSteps : null
     }));
     const holds = (
         <Container layout="flex-column" gap="lg" padding="none">
@@ -1818,15 +2295,15 @@ const ModelsPage = () => {
 
     return (
         <Page
-            title="Models"
-            lead={device ? `Find, download and manage AI models on ${device.name}.` : 'Find, download and manage AI models.'}
+            title={tab === 'lab' ? '' : 'Models'}
+            lead={tab === 'lab' ? '' : device ? `Find, download and manage AI models on ${device.name}.` : 'Find, download and manage AI models.'}
             layout="flex-column"
             gap="xl"
             background="grid"
             backgroundFade="bottom"
             left={{ actions: sections, icon: TABS.find((option) => option.id === tab)?.icon, label: 'Sections of the Models page' }}
             right={{ content: holds, icon: 'FiHardDrive', label: device ? `What ${device.name} holds` : 'What this computer holds' }}
-            actions={(
+            actions={tab === 'lab' ? null : (
                 <Container layout="flex" gap="sm" padding="none" align="center" justify="end">
                     {devices?.length > 1 && (
                         <ButtonGroup size="sm" selectable={false} wrap>
@@ -1846,9 +2323,9 @@ const ModelsPage = () => {
                 </Container>
             )}
         >
-            <Typography as="h2" size="md" weight="semibold" font="secondary">{TABS.find((option) => option.id === tab)?.label}</Typography>
+            {tab !== 'lab' && <Typography as="h2" size="md" weight="semibold" font="secondary">{TABS.find((option) => option.id === tab)?.label}</Typography>}
 
-            <DownloadsPanel jobs={jobs} canManage={canManage} onResume={(job) => download(job.model, job.device || deviceId)} onPause={pause} onCancel={cancel} />
+            {tab !== 'lab' && <DownloadsPanel jobs={jobs} canManage={canManage} onResume={(job) => download(job.model, job.device || deviceId)} onPause={pause} onCancel={cancel} />}
 
             <Container layout="flex-column" gap="xl" padding="none" width="100%" wrap={false}>
                 {tab === 'online' && <OnlineTab />}
@@ -1884,7 +2361,7 @@ const ModelsPage = () => {
                 )}
                 {device?.online && tab === 'installed' && <InstalledTab installed={installed} canManage={canManage} onDelete={deleteModel} elsewhere={elsewhere} />}
                 {device?.online && !device.paused && tab === 'train' && <TrainTab device={device} />}
-                {tab === 'lab' && <LabTab installed={installed} />}
+                {tab === 'lab' && <LabTab device={device} onSteps={setLabSteps} />}
             </Container>
         </Page>
     );
