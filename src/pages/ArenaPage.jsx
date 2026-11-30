@@ -5,7 +5,7 @@ import { useSearchParams } from 'react-router-dom';
 import { useNotification } from '@contexts/NotificationContext';
 import { useAuth } from '@contexts/AuthContext';
 import { arenaService, chatService, deviceService, fileService, modelService, pickerMemory, skillService, describeError } from '../client/ai.client';
-import { FileBrowser, Markdown, ModelPicker, Pop, Row, SkillTable, usesTools } from './ChatPage';
+import { AttachPop, CHAT_FILES, FileBrowser, Markdown, MessageBox, ModelPicker, Pop, Row, SkillTable, usesTools } from './ChatPage';
 import { MemoryManager, ModelBadges } from './ModelsPage';
 
 // Arena page: projects and runs live on the server, which runs the steps; the page edits the plan and shows the run as it changes.
@@ -171,46 +171,8 @@ const usePickers = () => {
     };
 };
 
-// The chat page's computer and model picker, for a step's model.
-// The chat page's Attach menu: a file from this computer or from FilesystemOne.
+// The text files a step can carry from this computer.
 const TEXT_FILES = /\.(txt|md|markdown|csv|tsv|json|jsonl|log|xml|ya?ml|html?|js|jsx|ts|tsx|py|java|c|cpp|h|cs|go|rs|rb|php|sql|sh|css|ini|toml)$/i;
-const CHAT_FILES = '.txt,.md,.markdown,.csv,.tsv,.json,.jsonl,.log,.pdf,.docx,.xml,.yaml,.yml,.html,.htm,.js,.jsx,.ts,.tsx,.py,.java,.c,.cpp,.h,.cs,.go,.rs,.rb,.php,.sql,.sh,.css,.ini,.toml,.png,.jpg,.jpeg,.webp,.gif';
-const AttachPop = ({ onPath, onUpload, accept, disabled = false }) => {
-    const [open, setOpen] = useState(false);
-    const [view, setView] = useState('main');
-    const input = useRef(null);
-    const { error: notifyError } = useNotification();
-    return (
-        <>
-            <Pop label="Attach" icon="FiPaperclip" iconOnly size="xs" open={open} onOpen={() => { setView('main'); setOpen(true); }} onClose={() => setOpen(false)} disabled={disabled} width={view === 'files' ? '440px' : '240px'}>
-                {view === 'files' ? (
-                    <FileBrowser mode="read" onPick={(path) => { setOpen(false); onPath(path); }} onBack={() => setView('main')} />
-                ) : (
-                    <Container layout="flex-column" gap="none" padding="none" width="100%">
-                        <Row icon="FiMonitor" label="From this computer" onClick={() => { setOpen(false); input.current?.click(); }} />
-                        <Row icon="FiHardDrive" label="From my files" onClick={() => setView('files')} />
-                    </Container>
-                )}
-            </Pop>
-            <Input
-                ref={input}
-                type="file"
-                hidden
-                accept={accept}
-                onChange={(event) => {
-                    const file = event.target.files?.[0];
-                    event.target.value = '';
-                    if (!file) return;
-                    if (file.size > 20 * 1024 * 1024) {
-                        notifyError('This file is larger than 20 MB. Use a smaller file.');
-                        return;
-                    }
-                    onUpload(file);
-                }}
-            />
-        </>
-    );
-};
 
 // A step's files are FilesystemOne paths. A file from this computer is saved under the person's Arena folder first, so
 // the step can read it later.
@@ -651,61 +613,62 @@ const StepExtras = ({ ran, pickers }) => {
     );
 };
 
-const MasterChat = ({ project, name, writing, live, locked, attached, onAttach, onRemoveFile, onSend, onStop }) => {
+// The conversation with the master model, laid out as the chat page lays out a chat, with the chat page's message box.
+const MasterChat = ({ project, writing, live, locked, attached, onAttach, onRemoveFile, onSend, onStop }) => {
     const [words, setWords] = useState('');
-    const send = () => {
-        if (!words.trim()) return;
-        onSend(words.trim());
+    const send = (text) => {
+        if (!text.trim()) return;
+        onSend(text.trim());
         setWords('');
     };
     return (
-        <Container layout="flex-column" gap="xs" padding="none" width="100%">
-            {project.messages.length === 0 && (
-                <Container layout="flex-column" gap="xs" padding="none" width="100%">
-                    <Typography as="p" size="xxs" color="muted" margin="none">Describe the outcome you want. The master model plans it as steps on the canvas, picks a model and skills for each from what you have, and comments when you change the canvas. While you plan, it is the only model the Arena uses.</Typography>
+        <Container layout="flex-column" gap="sm" padding="none" width="100%">
+            {(project.messages.length > 0 || writing) && (
+                <Container layout="flex-column" gap="sm" padding="none" width="100%" maxHeight="40vh" overflow="auto">
+                    {project.messages.map((message, index) => {
+                        if (message.from === 'edit') return <Typography key={index} size="xxs" color="muted">{`You changed the canvas: ${message.text}`}</Typography>;
+                        if (message.from === 'error') return <Typography key={index} size="xxs" color="error">{message.text}</Typography>;
+                        if (message.from === 'person') {
+                            return (
+                                <Container key={index} layout="flex-column" padding="none" width="100%" align="end">
+                                    <Card backgroundColor="surface-alt" bordered={false} padding="sm" maxWidth="85%">
+                                        <Typography as="p" size="xxs" margin="none">{message.text}</Typography>
+                                    </Card>
+                                </Container>
+                            );
+                        }
+                        return (
+                            <Container key={index} layout="flex-column" gap="xxs" padding="none" width="100%">
+                                <Typography as="div" size="xxs"><Markdown text={message.text} /></Typography>
+                                {message.drew && <Badge size="xxs" color="success">Drew the plan on the canvas</Badge>}
+                            </Container>
+                        );
+                    })}
+                    {writing && (
+                        <Container layout="flex-column" gap="xxs" padding="none" width="100%">
+                            {saidText(live.text) ? <Typography as="div" size="xxs"><Markdown text={saidText(live.text)} /></Typography> : <Typography as="p" size="xxs" margin="none" color="muted">{live.note || 'Thinking…'}</Typography>}
+                            {/<Flow[\s>]/i.test(live.text) && <Typography size="xxs" color="muted">Drawing the plan…</Typography>}
+                        </Container>
+                    )}
                 </Container>
             )}
-            <Container layout="flex-column" gap="xs" padding="none" width="100%" maxHeight="40vh" overflow="auto">
-                {project.messages.map((message, index) => (
-                    <Container key={index} layout="flex-column" gap="none" padding="none" width="100%">
-                        <Typography size="xxs" weight="semibold" color={message.from === 'error' ? 'error' : message.from === 'person' || message.from === 'edit' ? 'muted' : 'primary'}>
-                            {message.from === 'person' ? 'You' : message.from === 'edit' ? 'You changed the canvas' : message.from === 'error' ? 'Could not reach the model' : name}
-                        </Typography>
-                        {message.from === 'master'
-                            ? <Typography as="div" size="xxs"><Markdown text={message.text} /></Typography>
-                            : <Typography as="p" size="xxs" margin="none" color={message.from === 'edit' ? 'muted' : 'default'}>{message.text}</Typography>}
-                        {message.drew && <Badge size="xxs" color="success">Drew the plan on the canvas</Badge>}
-                    </Container>
-                ))}
-                {writing && (
-                    <Container layout="flex-column" gap="none" padding="none" width="100%">
-                        <Typography size="xxs" weight="semibold" color="primary">{name}</Typography>
-                        {saidText(live.text) ? <Typography as="div" size="xxs"><Markdown text={saidText(live.text)} /></Typography> : <Typography as="p" size="xxs" margin="none">{live.note || 'Thinking…'}</Typography>}
-                        {/<Flow[\s>]/i.test(live.text) && <Typography size="xxs" color="muted">Drawing the plan…</Typography>}
-                    </Container>
-                )}
-            </Container>
             {locked ? <Typography size="xxs" color="muted">The plan is locked while it runs or after a run. Redesign to plan again.</Typography> : (
-                <Container layout="flex-column" gap="xs" padding="none" width="100%">
-                {(attached.files.length > 0 || attached.working) && (
-                    <Container layout="flex" wrap align="center" gap="xs" padding="none" width="100%">
-                        {attached.files.map((file) => (
-                            <Button key={file.id} size="xs" title={`${file.path || file.name}. Click to remove.`} onClick={() => onRemoveFile(file.id)}>
-                                <Icon name="FiFileText" size="xs" />{file.name}<Icon name="FiX" size="xs" />
-                            </Button>
-                        ))}
-                        {attached.working && <Typography size="xxs" color="muted">Reading the document…</Typography>}
-                    </Container>
-                )}
-                <Container layout="flex" gap="xs" padding="none" width="100%" align="end" wrap={false}>
+                <MessageBox
+                    size="xs"
+                    value={words}
+                    onChange={setWords}
+                    onSend={send}
+                    onStop={onStop}
+                    busy={writing}
+                    disabled={attached.working}
+                    placeholder="Chat with the master model to plan your project"
+                    pending={attached.files}
+                    onRemove={(file) => onRemoveFile(file.id)}
+                    working={attached.working ? 'Reading the document…' : null}
+                >
                     <AttachPop onPath={(path) => onAttach((chatId, index) => chatService.attachFile(chatId, path, index))} onUpload={(file) => onAttach((chatId, index) => chatService.attachUpload(chatId, file, index))} accept={CHAT_FILES} disabled={writing || attached.working} />
-                    <Input size="xs" multiline rows={2} flexFill value={words} onChange={(event) => setWords(event.target.value)} placeholder={project.messages.length === 0 ? 'Describe the outcome you want' : 'Ask for a change'} aria-label="Message to the master model"
-                        onKeyDown={(event) => { if (event.key === 'Enter' && !event.shiftKey) { event.preventDefault(); send(); } }} />
-                    {writing
-                        ? <Button size="xs" color="secondary" round onClick={onStop} title="Stop" aria-label="Stop"><Icon name="FiSquare" size="xs" /></Button>
-                        : <Button size="xs" color="primary" round disabled={!words.trim() || attached.working} onClick={send} title="Send" aria-label="Send"><Icon name="FiSend" size="xs" /></Button>}
-                </Container>
-                </Container>
+                    <Container padding="none" flexFill minWidth="0" />
+                </MessageBox>
             )}
         </Container>
     );
@@ -820,13 +783,16 @@ const MasterPanel = ({ project, pickers, master, onMaster, writing, live, locked
     // The master model starts on one of the person's own free models; they may choose any, a paid online one included.
     const device = master.device || pickers.freeDevice;
     const entry = pickers.models[device] || {};
-    const name = pickers.modelOf(master.device, master.model)?.displayName || master.model || 'The master model';
     const chosen = list(master.skills);
     return (
         <Container layout="flex-column" gap="sm" padding="none" width="100%">
-            <Container layout="flex-column" gap="none" padding="none" width="100%">
-                <Typography as="h2" size="sm" weight="semibold">Master model</Typography>
-                <Container layout="flex" align="center" gap="xxs" padding="none" width="100%">
+            <Container layout="flex" wrap={false} align="center" justify="between" gap="xs" padding="none" width="100%">
+                <ButtonGroup size="xs" justify="start" selectable={false}>
+                    {[['chat', 'FiMessageCircle', 'Chat'], ['notes', 'FiEdit3', 'Notes'], ['files', 'FiFileText', 'Files']].map(([id, icon, label]) => (
+                        <Button key={id} size="xs" selected={section === id} aria-pressed={section === id} onClick={() => setSection(id)}><Icon name={icon} size="xs" />{label}</Button>
+                    ))}
+                </ButtonGroup>
+                <Container layout="flex" wrap={false} align="center" gap="xxs" padding="none">
                     <ModelPicker
                         devices={pickers.devices}
                         currentDevice={device}
@@ -839,19 +805,15 @@ const MasterPanel = ({ project, pickers, master, onMaster, writing, live, locked
                         open={pop === 'model'}
                         onOpen={() => setPop('model')}
                         onClose={() => setPop(null)}
+                        iconOnly
                     />
                     <Pop label={`Skills (${chosen.length})`} icon="FiZap" iconOnly size="xs" mark={chosen.length ? <Badge size="xxs" color="primary">{chosen.length}</Badge> : null} open={pop === 'skills'} onOpen={() => setPop('skills')} onClose={() => setPop(null)} width="900px" tall>
-                        <Typography size="xxs" color="muted">{`Skills the master model works by. It starts with ${MASTER_SKILLS.join(' and ')}.`}</Typography>
+                        <Typography size="xxs" color="muted">{`Skills the master model works by. It starts with ${MASTER_SKILLS.join(' and ')}. It plans with skills alone, no tools.`}</Typography>
                         <SkillTable size="xs" startOpen={false} skills={pickers.skills} sources={pickers.sources} chosen={chosen} max={MAX_SKILLS} onChoose={(ids) => onMaster({ skills: ids.join(',') })} onFull={onFull} onAddSkill={() => window.open('/tools', '_blank', 'noopener')} />
                     </Pop>
                 </Container>
             </Container>
-            <ButtonGroup size="xs" justify="start" selectable={false}>
-                {[['chat', 'FiMessageCircle', 'Chat'], ['notes', 'FiEdit3', 'Notes'], ['files', 'FiFileText', 'Files']].map(([id, icon, label]) => (
-                    <Button key={id} size="xs" selected={section === id} aria-pressed={section === id} onClick={() => setSection(id)}><Icon name={icon} size="xs" />{label}</Button>
-                ))}
-            </ButtonGroup>
-            {section === 'chat' && <MasterChat project={project} name={name} writing={writing} live={live} locked={locked} attached={attached} onAttach={onAttach} onRemoveFile={onRemoveFile} onSend={onSend} onStop={onStop} />}
+            {section === 'chat' && <MasterChat project={project} writing={writing} live={live} locked={locked} attached={attached} onAttach={onAttach} onRemoveFile={onRemoveFile} onSend={onSend} onStop={onStop} />}
             {section === 'notes' && <MasterNotes project={project} run={run} running={running} onNote={onNote} />}
             {section === 'files' && <MasterFiles attached={attached} steps={steps} run={run} project={project} username={username} />}
         </Container>
@@ -1266,7 +1228,12 @@ const ArenaPage = () => {
     useEffect(() => {
         if (!masterChatId) { setAttached((now) => (now.files.length ? { ...now, files: [] } : now)); return; }
         let current = true;
-        chatService.get(masterChatId).then((result) => current && setAttached((now) => ({ ...now, files: result.chat?.pendingAttachments || [] }))).catch(() => {});
+        chatService.get(masterChatId).then((result) => {
+            if (!current) return;
+            setAttached((now) => ({ ...now, files: result.chat?.pendingAttachments || [] }));
+            // A master chat made before it planned with skills alone is given that now.
+            if (result.chat && !result.chat.skillsOnly) chatService.update(masterChatId, { skillsOnly: true }).catch(() => {});
+        }).catch(() => {});
         return () => { current = false; };
     }, [masterChatId]);
 
@@ -1274,7 +1241,7 @@ const ArenaPage = () => {
     const ensureMasterChat = async (id, master, projectName) => {
         if (master.chatId) return master.chatId;
         const instructions = await masterGuidance(list(master.skills), pickers.skills);
-        const made = await chatService.create({ title: `Arena · ${projectName}`.slice(0, 120), model: master.model, device: master.device, skills: [], tools: [], instructions });
+        const made = await chatService.create({ title: `Arena · ${projectName}`.slice(0, 120), model: master.model, device: master.device, skills: [], tools: [], skillsOnly: true, instructions });
         update(id, (entry) => ({ master: { ...entry.master, chatId: made.chat.id, guided: true } }));
         return made.chat.id;
     };
@@ -1336,7 +1303,7 @@ const ArenaPage = () => {
             const chatId = await ensureMasterChat(id, master, project.name);
             masterChat.current.chatId = chatId;
             if (master.chatId && !master.guided) {
-                await chatService.update(chatId, { instructions: await masterGuidance(list(master.skills), pickers.skills), skills: [], tools: [] });
+                await chatService.update(chatId, { instructions: await masterGuidance(list(master.skills), pickers.skills), skills: [], tools: [], skillsOnly: true });
                 update(id, (entry) => ({ master: { ...entry.master, guided: true } }));
             }
             let text = '';

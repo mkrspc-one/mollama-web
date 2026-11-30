@@ -388,6 +388,93 @@ export const CopyButton = ({ text, label = 'Copy', size = 'xxs', color = 'primar
     );
 };
 
+// The Attach menu: a file from this computer or from FilesystemOne. Shared with the Arena.
+export const CHAT_FILES = '.txt,.md,.markdown,.csv,.tsv,.json,.jsonl,.log,.pdf,.docx,.xml,.yaml,.yml,.html,.htm,.js,.jsx,.ts,.tsx,.py,.java,.c,.cpp,.h,.cs,.go,.rs,.rb,.php,.sql,.sh,.css,.ini,.toml,.png,.jpg,.jpeg,.webp,.gif';
+export const AttachPop = ({ onPath, onUpload, accept = CHAT_FILES, disabled = false }) => {
+    const [open, setOpen] = useState(false);
+    const [view, setView] = useState('main');
+    const input = useRef(null);
+    const { error: notifyError } = useNotification();
+    return (
+        <>
+            <Pop label="Attach" icon="FiPaperclip" iconOnly size="xs" open={open} onOpen={() => { setView('main'); setOpen(true); }} onClose={() => setOpen(false)} disabled={disabled} width={view === 'files' ? '440px' : '240px'}>
+                {view === 'files' ? (
+                    <FileBrowser mode="read" onPick={(path) => { setOpen(false); onPath(path); }} onBack={() => setView('main')} />
+                ) : (
+                    <Container layout="flex-column" gap="none" padding="none" width="100%">
+                        <Row icon="FiMonitor" label="From this computer" onClick={() => { setOpen(false); input.current?.click(); }} />
+                        <Row icon="FiHardDrive" label="From my files" onClick={() => setView('files')} />
+                    </Container>
+                )}
+            </Pop>
+            <Input
+                ref={input}
+                type="file"
+                hidden
+                accept={accept}
+                onChange={(event) => {
+                    const file = event.target.files?.[0];
+                    event.target.value = '';
+                    if (!file) return;
+                    if (file.size > 20 * 1024 * 1024) {
+                        notifyError('This file is larger than 20 MB. Use a smaller file.');
+                        return;
+                    }
+                    onUpload(file);
+                }}
+            />
+        </>
+    );
+};
+
+// The message box: what is attached, the words, a row of controls and Send. Shared with the Arena's master model.
+// With `queue`, Send stays open while a reply is written and sends when it is finished.
+export const MessageBox = ({ value, onChange, onSend, onStop, busy = false, stopping = false, disabled = false, queue = false, placeholder, pending = [], onRemove, working = null, sendTip = {}, size = 'sm', children }) => {
+    const { error: notifyError } = useNotification();
+    return (
+        <Card layout="flex-column" gap="xs" padding={size === 'sm' ? 'md' : 'sm'} width="100%">
+            {working && <Notice busy>{working}</Notice>}
+            {pending.length > 0 && (
+                <Container layout="flex" wrap align="center" gap="xs" padding="none">
+                    {pending.map((file) => (
+                        <Button key={file.id} size="xs" title={`${file.path || file.name}. Click to remove.`} onClick={() => onRemove(file)}>
+                            <Icon name="FiFileText" size="xs" />{file.name}<Icon name="FiX" size="xs" />
+                        </Button>
+                    ))}
+                </Container>
+            )}
+            <Typography as="div" size={size} width="100%">
+                <Input
+                    multiline
+                    rows={2}
+                    size={size}
+                    inheritText
+                    dictation
+                    onDictationError={notifyError}
+                    width="100%"
+                    variant="underline"
+                    backgroundColor="surface"
+                    placeholder={placeholder}
+                    value={value}
+                    disabled={disabled}
+                    onChange={(event) => onChange(event.target.value)}
+                    onKeyDown={(event) => {
+                        if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
+                            event.preventDefault();
+                            if (value.trim() && !disabled && (queue || !busy)) onSend(value);
+                        }
+                    }}
+                />
+            </Typography>
+            <Container layout="flex" wrap={false} align="center" gap="xs" padding="none" width="100%">
+                {children}
+                {busy && !stopping && <Button size="sm" color="secondary" variant="solid" title="Stop" aria-label="Stop" onClick={onStop}><Icon name="FiSquare" size="xs" /></Button>}
+                {(queue || !busy) && <Button size="sm" color={busy ? 'primary' : 'secondary'} variant={busy ? 'ghost' : 'solid'} title={busy ? 'Send when this reply is finished' : 'Send'} aria-label="Send" disabled={!value.trim() || disabled} onClick={() => onSend(value)} {...sendTip}><Icon name="FiArrowUp" size="xs" /></Button>}
+            </Container>
+        </Card>
+    );
+};
+
 const NOTICE_INK = { muted: 'text', warning: 'warning', error: 'error' };
 // Every status, limit and error on this page is this one line: an icon, 14px text and, where the person must act, buttons.
 const Notice = ({ icon = 'FiInfo', tone = 'muted', busy = false, detail = null, mono = false, actions = null, children, ...rest }) => (
@@ -2042,7 +2129,6 @@ const ChatPage = () => {
         routeRef.current = id || null;
         navigate(id ? `/chat/${id}` : '/chat', options);
     };
-    const fileInputRef = useRef(null);
     const editsRef = useRef(0);
     const saveChat = async (id, changes) => {
         editsRef.current += 1;
@@ -3081,66 +3167,26 @@ const ChatPage = () => {
                         <Notice icon="FiArchive" tone="warning" role="status">This chat is {context.percent}% full. Older messages are compressed into a memory as you go, so you can keep going here.</Notice>
                     )}
 
-                    <Card layout="flex-column" gap="xs" padding="md" width="100%">
-                        {working && pop !== 'setup' && <Notice busy>{working}</Notice>}
-                        {pending.length > 0 && (
-                            <Container layout="flex" wrap align="center" gap="xs" padding="none">
-                                {pending.map((file) => (
-                                    <Button
-                                        key={file.id}
-                                        size="xs"
-                                        title={`${file.path || file.name}. Click to remove.`}
-                                        onClick={async () => setChat((await chatService.removeAttachment(chat.id, file.id)).chat)}
-                                    >
-                                        <Icon name="FiFileText" size="xs" />{file.name}<Icon name="FiX" size="xs" />
-                                    </Button>
-                                ))}
-                            </Container>
-                        )}
-                        <Typography as="div" size="sm" width="100%">
-                        <Input
-                            multiline
-                            rows={2}
-                            size="sm"
-                            inheritText
-                            dictation
-                            onDictationError={notifyError}
-                            width="100%"
-                            variant="underline"
-                            backgroundColor="surface"
-                            placeholder={unreachable ? unreachableText : noModels ? 'Download a model on the Models page first' : 'Write a message. Enter sends, Shift+Enter starts a new line.'}
-                            value={text}
-                            disabled={noModels || unreachable}
-                            onChange={(event) => setText(event.target.value)}
-                            onKeyDown={(event) => {
-                                if (event.key === 'Enter' && !event.shiftKey && !event.nativeEvent.isComposing) {
-                                    event.preventDefault();
-                                    sendText(text);
-                                }
-                            }}
-                        />
-                        </Typography>
-                        <Container layout="flex" wrap={false} align="center" gap="xs" padding="none" width="100%">
-                            <Pop
-                                label="Attach"
-                                icon="FiPaperclip"
-                                iconOnly
-                                size="xs"
-                                open={pop === 'attach'}
-                                onOpen={() => openPop('attach')}
-                                onClose={closePop}
+                    <MessageBox
+                        value={text}
+                        onChange={setText}
+                        onSend={sendText}
+                        onStop={stopReply}
+                        busy={busy}
+                        stopping={Boolean(live?.stopping)}
+                        queue
+                        disabled={noModels || unreachable}
+                        placeholder={unreachable ? unreachableText : noModels ? 'Download a model on the Models page first' : 'Write a message. Enter sends, Shift+Enter starts a new line.'}
+                        pending={pending}
+                        onRemove={async (file) => setChat((await chatService.removeAttachment(chat.id, file.id)).chat)}
+                        working={pop !== 'setup' ? working : null}
+                        sendTip={guide.tip('chat.send')}
+                    >
+                            <AttachPop
                                 disabled={busy || Boolean(working) || noModels || unreachable}
-                                width={view === 'files' ? '440px' : '240px'}
-                            >
-                                {view === 'files' ? (
-                                    <FileBrowser mode="read" onPick={(path) => attach((target, index) => chatService.attachFile(target.id, path, index))} onBack={() => setView('main')} />
-                                ) : (
-                                    <Container layout="flex-column" gap="none" padding="none" width="100%">
-                                        <Row icon="FiMonitor" label="From this computer" onClick={() => { closePop(); fileInputRef.current?.click(); }} />
-                                        <Row icon="FiHardDrive" label="From my files" onClick={() => setView('files')} />
-                                    </Container>
-                                )}
-                            </Pop>
+                                onPath={(path) => attach((target, index) => chatService.attachFile(target.id, path, index))}
+                                onUpload={(file) => attach((target, index) => chatService.attachUpload(target.id, file, index))}
+                            />
                             <Pop
                                 label={articles.length > 0 ? `Skills and instructions (${articles.length} added)` : 'Skills and instructions'}
                                 icon="FiZap"
@@ -3297,22 +3343,6 @@ const ChatPage = () => {
                                     <NotesView notes={chat.notes} />
                                 </Pop>
                             )}
-                            <Input
-                                ref={fileInputRef}
-                                type="file"
-                                hidden
-                                accept=".txt,.md,.markdown,.csv,.tsv,.json,.jsonl,.log,.pdf,.docx,.xml,.yaml,.yml,.html,.htm,.js,.jsx,.ts,.tsx,.py,.java,.c,.cpp,.h,.cs,.go,.rs,.rb,.php,.sql,.sh,.css,.ini,.toml,.png,.jpg,.jpeg,.webp,.gif"
-                                onChange={(event) => {
-                                    const file = event.target.files?.[0];
-                                    event.target.value = '';
-                                    if (!file) return;
-                                    if (file.size > 20 * 1024 * 1024) {
-                                        notifyError('This file is larger than 20 MB. Use a smaller file.');
-                                        return;
-                                    }
-                                    attach((target, index) => chatService.attachUpload(target.id, file, index));
-                                }}
-                            />
                             <Container padding="none" flexFill minWidth="0">
                                 {context && (
                                     <Typography
@@ -3339,10 +3369,7 @@ const ChatPage = () => {
                                 onClose={closePop}
                                 iconOnly={!wide}
                             />
-                            {busy && !live?.stopping && <Button size="sm" color="secondary" variant="solid" title="Stop" aria-label="Stop" onClick={stopReply}><Icon name="FiSquare" size="xs" /></Button>}
-                            <Button size="sm" color={busy ? 'primary' : 'secondary'} variant={busy ? 'ghost' : 'solid'} title={busy ? 'Send when this reply is finished' : 'Send'} aria-label="Send" disabled={!text.trim() || noModels || unreachable} onClick={() => sendText(text)} {...guide.tip('chat.send')}><Icon name="FiArrowUp" size="xs" /></Button>
-                        </Container>
-                    </Card>
+                    </MessageBox>
                 </Centered>
                 </Container>
             </Container>
