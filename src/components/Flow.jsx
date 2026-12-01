@@ -1321,6 +1321,31 @@ const FlowCanvas = forwardRef(({
   const hoverRef = useRef(false);
   
   const [nodes, setNodes, onNodesChange] = useNodesState(sanitizedInitialNodes);
+  // React Flow builds a data update from the box it was handed, which carries the stepLooks drawn over it; whatever of
+  // the look comes back unchanged is taken out again, so a look never becomes part of the step.
+  const lookRef = useRef(stepLooks);
+  lookRef.current = stepLooks;
+  const ownNodesRef = useRef(nodes);
+  ownNodesRef.current = nodes;
+  const takeNodeChanges = useCallback((changes) => onNodesChange(changes.map((change) => {
+    const look = change.type === 'replace' ? lookRef.current?.[change.id] : null;
+    if (!look || !change.item?.data) return change;
+    const own = ownNodesRef.current.find((node) => node.id === change.id)?.data || {};
+    const data = { ...change.item.data };
+    const restore = (into, from, key, shown) => {
+      if (shown === undefined || into[key] !== shown) return;
+      if (from[key] === undefined) delete into[key];
+      else into[key] = from[key];
+    };
+    restore(data, own, 'color', look.color);
+    restore(data, own, 'tip', look.tip);
+    restore(data, own, 'alert', look.alert ? true : undefined);
+    if (look.details && data.details) {
+      data.details = { ...data.details };
+      for (const [key, shown] of Object.entries(look.details)) restore(data.details, own.details || {}, key, shown);
+    }
+    return { ...change, item: { ...change.item, data } };
+  })), [onNodesChange]);
   // The writing editor for a step's text and fields or a connector's label: { id, isNode, x, y, text, details, readOnly }.
   const [writer, setWriter] = useState(null);
   const writerAnchorRef = useRef(null);
@@ -2507,7 +2532,7 @@ const FlowCanvas = forwardRef(({
         edges={shownEdges}
         nodeTypes={nodeTypes}
         edgeTypes={edgeTypes}
-        onNodesChange={onNodesChange}
+        onNodesChange={takeNodeChanges}
         onEdgesChange={onEdgesChangeHandler}
         onConnect={connectable && !readOnly ? onConnect : undefined}
         onConnectStart={() => setConnecting(true)}

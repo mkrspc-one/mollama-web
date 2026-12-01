@@ -21,11 +21,11 @@
   --neutral-accent-color: #CECECE;
   
   /* Semantic Colors */
-  --success-color: #10b981;
-  --success-accent-color: #059669;
+  --success-color: #11B67B;
+  --success-accent-color: color-mix(in srgb, #11B67B 80%, #000000);
   
-  --warning-color: #ffc107;
-  --warning-accent-color: #f59e0b;
+  --warning-color: #E88E07;
+  --warning-accent-color: color-mix(in srgb, #E88E07 80%, #000000);
   
   --error-color: #B42F2D;
   --error-accent-color: #73201C;

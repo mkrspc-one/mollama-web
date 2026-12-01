@@ -21,14 +21,14 @@
   --neutral-accent-color: #3E1828;
 
   /* Semantic Colors */
-  --success-color: #2E7D32;
-  --success-accent-color: #1B5E20;
+  --success-color: #025733;
+  --success-accent-color: color-mix(in srgb, #025733 80%, #000000);
 
   --warning-color: #E65100;
   --warning-accent-color: #BF360C;
 
-  --error-color: #C62828;
-  --error-accent-color: #8B0000;
+  --error-color: #962905;
+  --error-accent-color: color-mix(in srgb, #962905 80%, #000000);
 
   /* Surface and Colors */
   --background-color: #FDE8F0;

@@ -27,7 +27,8 @@ const AppNotifications = () => {
         const show = { success, info, warning, error };
         return appService.onNotification('*', (data = {}) => {
             if (!data.message) return;
-            if (data.path && data.path === window.location.pathname) return;
+            // Nothing is said about the page the person is looking at, query and all (an Arena project is /arena?project=...).
+            if (data.path && [window.location.pathname, window.location.pathname + window.location.search].includes(data.path)) return;
             (show[data.level] || info)(data.message, data.title ? { title: data.title } : {});
         });
     }, [userId, success, info, warning, error]);

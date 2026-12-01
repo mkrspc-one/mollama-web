@@ -24,8 +24,8 @@
   --success-color: #1E7A3A;
   --success-accent-color: #155C2A;
 
-  --warning-color: #E88500;
-  --warning-accent-color: #C06800;
+  --warning-color: #D18F0A;
+  --warning-accent-color: color-mix(in srgb, #D18F0A 80%, #000000);
 
   --error-color: #CC2200;
   --error-accent-color: #991800;
@@ -53,7 +53,7 @@
   --tertiary-contrast-color: #12355B;
   --success-contrast-color: #FFFFFF;
   --warning-contrast-color: #12355B;
-  --warning-text-color: #8F5200;
+  --warning-text-color: #856b2a;
   --error-contrast-color: #FFFFFF;
   --focus-ring-color: #12355B;
 

@@ -73,6 +73,57 @@ const readable = (color, fills, toward, target) => {
     return toward;
 };
 
+// Success, warning and error must never be mistaken for the theme's own colours: one that sits too close to primary,
+// secondary, tertiary or another of them is moved, as little as it takes, within its own hue (green, amber, red), keeping
+// at least the contrast it had on the page (4.5:1 is enough).
+const APART = 0.13;
+const SEMANTIC_HUES = { error: [20, 38], warning: [62, 95], success: [135, 165] };
+const labOf = (hex) => { const { L, C, H } = oklchOf(hex); return [L, C * Math.cos(H), C * Math.sin(H), C]; };
+const labGap = (x, y) => Math.hypot(x[0] - y[0], x[1] - y[1], x[2] - y[2]);
+const apartMemo = new Map();
+export const apartColors = (c) => {
+    const brand = [c.primary, c.secondary, c.tertiary].filter(isHex);
+    if (!brand.length || !isHex(c.background)) return c;
+    const memo = [c.background, ...brand, c.error, c.warning, c.success].join();
+    if (apartMemo.has(memo)) return { ...c, ...apartMemo.get(memo) };
+    const out = { ...c };
+    const placed = brand.map(labOf);
+    const ground = luminance(c.background);
+    const against = (hex) => { const [high, low] = [luminance(hex), ground].sort((x, y) => y - x); return (high + 0.05) / (low + 0.05); };
+    for (const key of ['error', 'warning', 'success']) {
+        const color = c[key];
+        if (!isHex(color)) continue;
+        const own = labOf(color);
+        const nearest = (lab) => Math.min(...placed.map((one) => labGap(lab, one)));
+        if (nearest(own) >= APART) { placed.push(own); continue; }
+        const [L, , , C] = own;
+        const floor = Math.min(against(color), 4.5);
+        const [from, to] = SEMANTIC_HUES[key];
+        let best = null;
+        const look = (hue, lightness, chroma) => {
+            if (hue < from || hue > to || chroma < 0.1) return;
+            const tried = fromOklch(Math.min(0.97, Math.max(0.2, lightness)), chroma, (hue * Math.PI) / 180);
+            const lab = labOf(tried);
+            // Kept colourful: a pale tint no longer reads as green, amber or red.
+            if (lab[3] < 0.09 || against(tried) < floor) return;
+            const far = nearest(lab);
+            const cost = labGap(lab, own) + Math.max(0, C - lab[3]) * 0.6;
+            const score = far >= APART ? cost : 10 - far;
+            if (!best || score < best.score) best = { tried, lab, score, hue, lightness, chroma };
+        };
+        // A coarse search over the hue band, lightness and colourfulness, then a fine one around the best found.
+        for (let hue = from; hue <= to; hue += 6) for (let dl = -0.16; dl <= 0.161; dl += 0.04) for (let chroma = 0.1; chroma <= 0.261; chroma += 0.04) look(hue, L + dl, chroma);
+        if (best) {
+            const { hue, lightness, chroma } = best;
+            for (let dh = -4; dh <= 4; dh += 2) for (let dl = -0.03; dl <= 0.031; dl += 0.01) for (let dc = -0.03; dc <= 0.031; dc += 0.01) look(hue + dh, lightness + dl, chroma + dc);
+        }
+        out[key] = best ? best.tried : color;
+        placed.push(best ? best.lab : own);
+    }
+    apartMemo.set(memo, { error: out.error, warning: out.warning, success: out.success });
+    return out;
+};
+
 const labelOn = (fill, choices) => {
     const ranked = [...choices, '#FFFFFF', '#111111'].filter(isHex);
     return ranked.find((choice) => contrast(choice, fill) >= 4.5) || ranked.sort((a, b) => contrast(b, fill) - contrast(a, fill))[0];
@@ -112,7 +163,8 @@ export const oppositeColors = (colors, dark) => {
 // ---------------------------------------------------------------------------
 
 /** The part of the contract that differs between a theme's two variants */
-export const colorVars = (c, dark) => {
+export const colorVars = (given, dark) => {
+    const c = apartColors(given);
     const tertiary = c.tertiary || c.primaryAccent || c.primary;
     const neutral = c.neutral || mix(c.text, 60, c.background);
     const border = c.border || mix(c.text, 20, c.background);

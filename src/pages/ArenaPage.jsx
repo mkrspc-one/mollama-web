@@ -102,7 +102,9 @@ const unshown = (text) => {
     return writeFlow(nodes.map((entry) => {
         const details = { ...(entry.data?.details || {}) };
         SHOWN_ONLY.forEach((key) => delete details[key]);
-        return { ...entry, data: { ...entry.data, details } };
+        // The error colour is only ever shown over a step that stops Start; an earlier version saved it into the plan.
+        const { color, ...data } = entry.data || {};
+        return { ...entry, data: { ...data, ...(color && color !== 'error' ? { color } : {}), details } };
     }), edges);
 };
 
@@ -1255,6 +1257,7 @@ const ArenaPage = () => {
             setServerProblems((now) => (Object.keys(now).length ? {} : now));
         }
     }, [project, update]);
+    const shownPlan = useMemo(() => (project?.plan ? unshown(project.plan) : project?.plan), [project?.plan]);
 
     const toolOptions = useMemo(() => pickers.tools.map((tool) => ({ value: tool.id, label: tool.ready ? tool.name : `${tool.name} · not ready` })), [pickers.tools]);
 
@@ -1771,7 +1774,7 @@ ${ask}` }, {
             {project.plan && (
                 <Flow
                     ref={flow}
-                    content={project.plan}
+                    content={shownPlan}
                     stepLooks={looks}
                     connectorLooks={connectorLooks}
                     onContentChange={onCanvas}
