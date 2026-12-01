@@ -17,10 +17,11 @@ export const OllamaWatcher = () => {
     const check = useCallback(async () => {
         let found = null;
         try {
+            // Whether a computer is connected is never announced: a chat says so itself when it needs one. This only
+            // notices that a computer came or went, so the pages can read their lists again.
             const status = await deviceService.getSetupStatus();
             const account = status.account || status.ollama;
-            // Only reports; the computer a person picked is never changed from here.
-            found = account?.available ? null : account;
+            found = account?.available ? null : { quiet: true };
         } catch (error) {
             const data = error?.response?.data;
             if (data?.code === 'DATABASE_DOWN') {
@@ -35,10 +36,11 @@ export const OllamaWatcher = () => {
             setProblem(found);
             const state = found ? found.message || 'down' : 'up';
             if (lastState.current !== state) {
-                if (found) {
-                    warning(`${found.message || 'No device is available to run models right now.'} ${found.action || ''}`, { duration: 10000 });
-                } else if (lastState.current !== null) {
-                    success('Models are available again.');
+                // Only the server or its database being down is worth a word; a computer that is not connected is not.
+                if (found && !found.quiet) {
+                    warning(`${found.message} ${found.action || ''}`, { duration: 10000 });
+                } else if (!found && lastState.current !== null && lastState.current !== 'down') {
+                    success('Mollama is answering again.');
                 }
                 if (lastState.current !== null) window.dispatchEvent(new CustomEvent('ollama-availability-changed'));
             }

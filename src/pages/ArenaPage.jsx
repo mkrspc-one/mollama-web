@@ -387,7 +387,7 @@ const arenaBlock = ({ pickers, plan, problems, steps, changes, locked }) => {
         lines.push(`- ${device.name} [device="${device.id}"]${device.kind === 'cloud' ? ' (online service, paid from credit: never put these in a plan; only the person chooses them)' : device.kind === 'pool' ? ' (a pool: uses all of its computers)' : ''}${models.length ? '' : ': no chat models'}`);
         for (const model of models) lines.push(`  - model="${model.name}" ${model.displayName && model.displayName !== model.name ? `(${model.displayName}) ` : ''}${abilitiesOf(model)}`);
     }
-    lines.push('', `ROLES: ${ROLES.map((role) => `${role.value} (${role.acts})`).join(', ')}. A checkpoint needs no model. A program step (role="program") needs no model either: it runs code in a sandbox with no network (language="python", "node" or "bash", code="THE PROGRAM" up to ${MAX_CODE} characters, minutes="N"; with no code it runs the code the step before it wrote), reads what it was handed from files in input/, and what it prints is its result. Step settings: each="lines", permissions="read,save,act", timeout and otherwise (checkpoint), offline="move" or "wait" with wait="MINUTES" for a step whose computer may go offline. Group settings: most, computer, minutes.`);
+    lines.push('', `ROLES: ${ROLES.map((role) => `${role.value} (${role.acts})`).join(', ')}. A checkpoint needs no model. A program step (role="program") needs no model either: it runs code in a sandbox with no network (language="python", "node" or "bash", code="THE PROGRAM" up to ${MAX_CODE} characters, minutes="N"; with no code it runs the code the step before it wrote), reads what it was handed from files in input/, and what it prints is its result. Step settings: each="lines", permissions="read,save,act", timeout and otherwise (checkpoint), offline="move" (another computer with the same model), "model" (another of the person's models), "cloud" (the closest Cloud model, paid from credit; only when the person asks) or "wait", with wait="MINUTES", for a step whose computer may go offline. Group settings: most, computer, minutes.`);
     lines.push(`ROLE SKILLS (ids): ${ROLES.filter((role) => role.skills.length).map((role) => `${role.value}: ${pickers.skillsFor(role.value).join(', ') || 'none here'}`).join('; ')}. Use find_skill for others; a skill may be written by id or name.`);
     lines.push(`CONNECTED TOOLS: ${pickers.tools.length ? pickers.tools.map((tool) => `${tool.id} (${tool.name}${tool.ready ? '' : ', not ready'})`).join(', ') : 'none'}. Web search, reading a page, the calculator and the date are always on for a model that can use tools.`);
     lines.push('A step may carry files: files="PATH,PATH" in its details lists FilesystemOne paths (the person sets them in the settings of the step). Documents attached to a message are for you to read; a step only has the files its files attribute lists.');
@@ -421,7 +421,7 @@ const planChanges = (before, after, pickers) => {
         if (old.each !== step.each) out.push(`${step.each ? 'made' : 'stopped making'} "${step.name}" run once for each line`);
         if (old.timeout !== step.timeout || old.otherwise !== step.otherwise) out.push(`changed the waiting time or the fallback of the checkpoint "${step.name}"`);
         if (old.code !== step.code || old.language !== step.language) out.push(`changed the program of "${step.name}"`);
-        if (old.offline !== step.offline || old.wait !== step.wait) out.push(`set what "${step.name}" does when its computer goes offline to ${step.offline === 'move' ? 'move to another computer' : step.offline === 'wait' ? 'wait for it' : 'fail'}`);
+        if (old.offline !== step.offline || old.wait !== step.wait) out.push(`set what "${step.name}" does when its computer goes offline to ${{ move: 'move to another computer', model: 'move to another of their models', cloud: 'move to Cloud', wait: 'wait for it' }[step.offline] || 'fail'}`);
     }
     for (const [id, step] of was) if (!now.has(id)) out.push(`deleted the step "${step.name}"`);
     const [a, b] = [edges(before), edges(after)];
@@ -1309,8 +1309,21 @@ const ArenaPage = () => {
         return [
             ...head,
             { key: 'tools', label: 'Tools', type: 'multiselect', options: toolOptions, placeholder: model && !usesTools(model) ? 'This model cannot use tools' : toolOptions.length ? 'Search, pages, sums and date are always on' : 'None connected; add one under Tools' },
-            { key: 'offline', label: 'If offline', type: 'select', inNode: false, empty: OFFLINE_USUAL, options: [{ value: OFFLINE_USUAL, label: OFFLINE_USUAL }, { value: 'move', label: 'Move to another computer with this model' }, { value: 'wait', label: 'Wait for it to come back' }] },
-            ...(details.offline === 'move' ? [{ key: 'wait', label: 'Nowhere to move', type: 'select', inNode: false, empty: WAIT_NONE, options: [{ value: WAIT_NONE, label: WAIT_NONE }, ...WAITS.map((one) => ({ ...one, label: `Wait ${one.label}` }))] }] : []),
+            {
+                key: 'offline',
+                label: 'If offline',
+                type: 'select',
+                inNode: false,
+                empty: OFFLINE_USUAL,
+                options: [
+                    { value: OFFLINE_USUAL, label: OFFLINE_USUAL },
+                    { value: 'move', label: 'Move to another computer with this model' },
+                    { value: 'model', label: 'Move to another of my models' },
+                    ...(pickers.devices.some((one) => one.kind === 'cloud') || details.offline === 'cloud' ? [{ value: 'cloud', label: 'Move to Cloud (paid from credit)' }] : []),
+                    { value: 'wait', label: 'Wait for it to come back' }
+                ]
+            },
+            ...(['move', 'model', 'cloud'].includes(details.offline) ? [{ key: 'wait', label: 'Nowhere to move', type: 'select', inNode: false, empty: WAIT_NONE, options: [{ value: WAIT_NONE, label: WAIT_NONE }, ...WAITS.map((one) => ({ ...one, label: `Wait ${one.label}` }))] }] : []),
             ...(details.offline === 'wait' ? [{ key: 'wait', label: 'Wait at most', type: 'select', inNode: false, empty: WAIT_USUAL, options: [{ value: WAIT_USUAL, label: '10 minutes (usual)' }, ...WAITS.filter((one) => one.value !== '10')] }] : []),
             {
                 key: 'model',
