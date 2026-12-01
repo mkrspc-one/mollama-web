@@ -858,7 +858,8 @@ const QuickBar = ({ id, items }) => {
   );
 };
 
-// One compact form for a step, a group or a connector. Fields sit in two columns; a "wide" field spans both.
+// One compact form for a step, a group or a connector. Fields share rows, as many to a row as the form's width
+// holds (at least 140px each); a "wide" field takes a row of its own.
 // Each field is { key, label, type: 'text' | 'number' | 'switch' | 'select', options?, wide? }.
 const FLOW_OPTIONS = {
   size: [['2xs', 'Smallest'], ['xs', 'Extra small'], ['sm', 'Small'], ['md', 'Medium'], ['lg', 'Large'], ['xl', 'Extra large'], ['2xl', 'Largest']],
@@ -888,7 +889,7 @@ const fieldText = (field, value, values = {}) => {
 const FlowForm = ({ title, fields, values, onChange, onDone, readOnly = false }) => (
   <Container className="flow-form" layout="flex-column" gap="xs" padding="none" width="100%">
     {title && <Typography size="xs" weight="semibold">{title}</Typography>}
-    <Container layout="grid" columns={2} gap="xs" padding="none" width="100%">
+    <Container layout="grid" columns="auto-xs" gap="xs" padding="none" width="100%">
       {fields.map((field) => (
         <Container key={field.key} className={field.type === 'switch' && !readOnly && !field.readOnly ? 'flow-form-switch' : ''} padding="none" width="100%" minWidth="0" span={field.wide ? 'full' : null}>
           {(readOnly || field.readOnly) && (

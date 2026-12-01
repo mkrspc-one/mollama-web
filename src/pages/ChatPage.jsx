@@ -161,7 +161,7 @@ export const Pop = ({ label, icon, endIcon = null, mark = null, open, onOpen, on
 // The computer and model picker, as the chat page shows it. Any page that lets a person choose where a model runs uses this one.
 export const usesTools = (model) => !model?.capabilities?.length || model.capabilities.includes('tools') || (model.capabilities.includes('completion') && Number(model.contextLength) >= 8192);
 const matches = (words, ...names) => !words.trim() || names.some((name) => String(name || '').toLowerCase().includes(words.trim().toLowerCase()));
-export const ModelPicker = ({ devices = [], currentDevice, models = [], modelsLoaded = true, modelState = {}, currentModel, onDevice, onModel, open, onOpen, onClose, iconOnly = false, size = 'xs' }) => {
+export const ModelPicker = ({ devices = [], currentDevice, models = [], modelsLoaded = true, modelState = {}, currentModel, onDevice, onModel, open, onOpen, onClose, iconOnly = false, size = 'xs', framed = false }) => {
     // A page of models at a time, opening on the page that holds the chosen one; past a page, a search box narrows the list.
     const [pickerPage, setPickerPage] = useState(1);
     const [machinePage, setMachinePage] = useState(1);
@@ -180,6 +180,7 @@ export const ModelPicker = ({ devices = [], currentDevice, models = [], modelsLo
     const modelLabel = models.find((model) => model.name === currentModel)?.displayName || (!modelsLoaded ? 'Loading models…' : 'Choose a model');
     return (
         <Pop
+            {...(framed ? { variant: null } : {})}
             label={devices.length > 1 ? `${devices.find((device) => device.id === currentDevice)?.name || 'Pick a computer'} · ${modelLabel}` : modelLabel}
             icon={devices.length > 1 ? DEVICE_ICONS[devices.find((device) => device.id === currentDevice)?.kind] || 'FiMonitor' : null}
             endIcon="FiCpu"
@@ -420,14 +421,14 @@ export const CopyButton = ({ text, label = 'Copy', size = 'xxs', color = 'primar
 
 // The Attach menu: a file from this computer or from FilesystemOne. Shared with the Arena.
 export const CHAT_FILES = '.txt,.md,.markdown,.csv,.tsv,.json,.jsonl,.log,.pdf,.docx,.xml,.yaml,.yml,.html,.htm,.js,.jsx,.ts,.tsx,.py,.java,.c,.cpp,.h,.cs,.go,.rs,.rb,.php,.sql,.sh,.css,.ini,.toml,.png,.jpg,.jpeg,.webp,.gif';
-export const AttachPop = ({ onPath, onUpload, accept = CHAT_FILES, disabled = false }) => {
+export const AttachPop = ({ onPath, onUpload, accept = CHAT_FILES, disabled = false, framed = false }) => {
     const [open, setOpen] = useState(false);
     const [view, setView] = useState('main');
     const input = useRef(null);
     const { error: notifyError } = useNotification();
     return (
         <>
-            <Pop label="Attach" icon="FiPaperclip" iconOnly size="xs" open={open} onOpen={() => { setView('main'); setOpen(true); }} onClose={() => setOpen(false)} disabled={disabled} width={view === 'files' ? '440px' : '240px'}>
+            <Pop {...(framed ? { variant: null } : {})} label="Attach" icon="FiPaperclip" iconOnly size="xs" open={open} onOpen={() => { setView('main'); setOpen(true); }} onClose={() => setOpen(false)} disabled={disabled} width={view === 'files' ? '440px' : '240px'}>
                 {view === 'files' ? (
                     <FileBrowser mode="read" onPick={(path) => { setOpen(false); onPath(path); }} onBack={() => setView('main')} />
                 ) : (

@@ -57,6 +57,12 @@
     overflow: auto;
 }
 
+/* What a Genie holds stays in the middle of its card however wide the card is made: a content box
+   narrower than the card (one with a max width) is centred, never left on one side. */
+.genie-content > :only-child {
+    margin-inline: auto;
+}
+
 .genie-container .genie-content {
     /* 14px, or the theme's own card radius where that is tighter */
     border-radius: min(14px, var(--card-radius, 14px));

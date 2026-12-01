@@ -192,7 +192,7 @@ const TEXT_FILES = /\.(txt|md|markdown|csv|tsv|json|jsonl|log|xml|ya?ml|html?|js
 // A step's files are FilesystemOne paths. A file from this computer is saved under the person's Arena folder first, so
 // the step can read it later.
 const folderPart = (text) => String(text || '').replace(/[\/,"\u0000-\u001f]/g, ' ').replace(/\s+/g, ' ').trim() || 'New project';
-const StepFiles = ({ values, set, project, username }) => {
+const StepFiles = ({ values, set, project, username, inGroup = false }) => {
     const { error: notifyError } = useNotification();
     const [working, setWorking] = useState(false);
     const files = list(values.files);
@@ -212,17 +212,18 @@ const StepFiles = ({ values, set, project, username }) => {
             setWorking(false);
         }
     };
-    return (
-        <Container layout="flex" wrap align="center" gap="xs" padding="none" width="100%">
+    const parts = (
+        <>
             {files.map((path) => (
                 <Button key={path} size="xs" title={`${path}. Click to remove.`} onClick={() => set({ files: files.filter((one) => one !== path).join(',') })}>
                     <Icon name="FiFileText" size="xs" />{path.split('/').pop()}<Icon name="FiX" size="xs" />
                 </Button>
             ))}
-            <AttachPop onPath={add} onUpload={upload} accept=".txt,.md,.markdown,.csv,.tsv,.json,.jsonl,.log,.xml,.yaml,.yml,.html,.htm,.js,.jsx,.ts,.tsx,.py,.java,.c,.cpp,.h,.cs,.go,.rs,.rb,.php,.sql,.sh,.css,.ini,.toml" disabled={working} />
+            <AttachPop framed={inGroup} onPath={add} onUpload={upload} accept=".txt,.md,.markdown,.csv,.tsv,.json,.jsonl,.log,.xml,.yaml,.yml,.html,.htm,.js,.jsx,.ts,.tsx,.py,.java,.c,.cpp,.h,.cs,.go,.rs,.rb,.php,.sql,.sh,.css,.ini,.toml" disabled={working} />
             {working && <Typography size="xxs" color="muted">Saving to your files…</Typography>}
-        </Container>
+        </>
     );
+    return inGroup ? parts : <Container layout="flex" wrap align="center" gap="xs" padding="none" width="100%">{parts}</Container>;
 };
 
 const StepPicker = ({ values, set, pickers }) => {
@@ -236,6 +237,7 @@ const StepPicker = ({ values, set, pickers }) => {
             models={entry.list || []}
             modelsLoaded={entry.loaded !== false && Boolean(entry.list)}
             modelState={{ device, failed: entry.failed, others: [] }}
+            framed
             currentModel={values.model}
             onDevice={(id) => set({ device: id, model: '' })}
             onModel={(name) => { set({ device, model: name }); setOpen(false); }}
@@ -1266,7 +1268,7 @@ const ArenaPage = () => {
         const head = [
             ...(details.state ? [{ key: 'state', label: 'Now', readOnly: true, wide: true }] : []),
             ...(details.fix ? [{ key: 'fix', label: 'To fix before Start', readOnly: true, wide: true, inNode: false }] : []),
-            { key: 'role', label: 'Role', type: 'select', wide: true, options: ROLE_OPTIONS, sets: (value) => ({ skills: pickers.skillsFor(value).join(',') }) }
+            { key: 'role', label: 'Role', type: 'select', options: ROLE_OPTIONS, sets: (value) => ({ skills: pickers.skillsFor(value).join(',') }) }
         ];
         if (details.role === 'checkpoint') {
             return [
@@ -1279,7 +1281,6 @@ const ArenaPage = () => {
             key: 'files',
             label: 'Files',
             type: 'custom',
-            wide: true,
             text: (values) => list(values.files).map((path) => path.split('/').pop()),
             render: ({ values, set }) => <StepFiles values={values} set={set} project={project} username={user?.username} />
         };
@@ -1304,36 +1305,42 @@ const ArenaPage = () => {
                 files
             ];
         }
+        const fileNames = (values) => list(values.files).map((path) => path.split('/').pop());
         return [
             ...head,
+            { key: 'tools', label: 'Tools', type: 'multiselect', options: toolOptions, placeholder: model && !usesTools(model) ? 'This model cannot use tools' : toolOptions.length ? 'Search, pages, sums and date are always on' : 'None connected; add one under Tools' },
+            { key: 'offline', label: 'If offline', type: 'select', inNode: false, empty: OFFLINE_USUAL, options: [{ value: OFFLINE_USUAL, label: OFFLINE_USUAL }, { value: 'move', label: 'Move to another computer with this model' }, { value: 'wait', label: 'Wait for it to come back' }] },
+            ...(details.offline === 'move' ? [{ key: 'wait', label: 'Nowhere to move', type: 'select', inNode: false, empty: WAIT_NONE, options: [{ value: WAIT_NONE, label: WAIT_NONE }, ...WAITS.map((one) => ({ ...one, label: `Wait ${one.label}` }))] }] : []),
+            ...(details.offline === 'wait' ? [{ key: 'wait', label: 'Wait at most', type: 'select', inNode: false, empty: WAIT_USUAL, options: [{ value: WAIT_USUAL, label: '10 minutes (usual)' }, ...WAITS.filter((one) => one.value !== '10')] }] : []),
             {
                 key: 'model',
-                label: 'Model',
+                label: 'Model and files',
                 type: 'custom',
                 wide: true,
-                text: (values) => (values.model ? [pickers.deviceOf(values.device)?.name, pickers.modelOf(values.device, values.model)?.displayName || values.model] : []),
+                text: (values) => [...(values.model ? [pickers.deviceOf(values.device)?.name, pickers.modelOf(values.device, values.model)?.displayName || values.model] : []), ...fileNames(values)],
                 below: (values) => {
                     const model = pickers.modelOf(values.device, values.model);
                     return model ? <ModelBadges model={model} size="xxs" /> : null;
                 },
-                render: ({ values, set }) => <StepPicker values={values} set={set} pickers={pickers} />
+                render: ({ values, set }) => (
+                    <ButtonGroup size="xs" selectable={false} justify="start">
+                        <StepPicker values={values} set={set} pickers={pickers} />
+                        <StepFiles values={values} set={set} project={project} username={user?.username} inGroup />
+                    </ButtonGroup>
+                )
             },
-            { key: 'tools', label: 'Tools', type: 'multiselect', wide: true, options: toolOptions, placeholder: model && !usesTools(model) ? 'This model cannot use tools' : toolOptions.length ? 'Web search, page reader, calculator and date are always on' : 'No tools connected; add one under Tools' },
-            files,
-            { key: 'offline', label: 'If its computer goes offline', type: 'select', wide: !details.offline, inNode: false, empty: OFFLINE_USUAL, options: [{ value: OFFLINE_USUAL, label: OFFLINE_USUAL }, { value: 'move', label: 'Move to another computer with this model' }, { value: 'wait', label: 'Wait for it to come back' }] },
-            ...(details.offline === 'move' ? [{ key: 'wait', label: 'With nowhere to move', type: 'select', inNode: false, empty: WAIT_NONE, options: [{ value: WAIT_NONE, label: WAIT_NONE }, ...WAITS.map((one) => ({ ...one, label: `Wait ${one.label}` }))] }] : []),
-            ...(details.offline === 'wait' ? [{ key: 'wait', label: 'Wait at most', type: 'select', inNode: false, empty: WAIT_USUAL, options: [{ value: WAIT_USUAL, label: '10 minutes (usual)' }, ...WAITS.filter((one) => one.value !== '10')] }] : []),
-            { key: 'each', label: 'Each', type: 'custom', wide: true, text: (values) => (values.each === 'lines' ? 'Once for each line' : ''), render: ({ values, set }) => <Switch size="xs" label="Run for each line" checked={values.each === 'lines'} onChange={(event) => set({ each: event.target.checked ? 'lines' : '' })} /> },
             {
+                // "Once per line": the step runs once for each line the step before it hands over, each in a chat of its own.
                 key: 'permissions',
-                label: 'May',
+                label: 'Runs and may',
                 type: 'custom',
                 wide: true,
-                text: (values) => list(values.permissions).map((key) => PERMISSIONS.find(([one]) => one === key)?.[1] || key),
+                text: (values) => [...(values.each === 'lines' ? ['Once for each line'] : []), ...list(values.permissions).map((key) => PERMISSIONS.find(([one]) => one === key)?.[1] || key)],
                 render: ({ values, set }) => {
                     const held = list(values.permissions).length || values.changes !== 'true' ? list(values.permissions) : ['act'];
                     return (
-                        <Container layout="flex-column" gap="none" padding="none" width="100%">
+                        <Container layout="flex" wrap align="center" gap="sm" padding="none" width="100%">
+                            <Switch size="xs" label="Once per line handed over" checked={values.each === 'lines'} onChange={(event) => set({ each: event.target.checked ? 'lines' : '' })} />
                             {PERMISSIONS.map(([key, label]) => (
                                 <Switch key={key} size="xs" label={label} checked={held.includes(key)} onChange={(event) => set({ changes: '', permissions: PERMISSIONS.map(([one]) => one).filter((one) => (one === key ? event.target.checked : held.includes(one))).join(',') })} />
                             ))}
