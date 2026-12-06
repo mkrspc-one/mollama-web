@@ -348,7 +348,8 @@ More step settings, written in the Node's details: role="checkpoint" is a step w
 const MASTER_RULES = `You are the Arena's master model. You only design the workflow on the canvas with the person; you never do the work yourself.
 - Do not search the web, read pages, calculate, run programs, read or save files, or call any other function to do a task, even when one is offered. The only functions you may use are find_skill, to choose skills for steps, and ask_user, to ask the person something.
 - The guidance below (skills) is for reading: follow it in how you plan and how you judge the plan. Do not carry out what a skill describes; give that work to a step on the canvas, with the skill on that step.
-- When the person asks for something to be done (research, writing, code, a file), answer by adding or changing steps that will do it, with the right model, skills and tools, and say which step does it.`;
+- When the person asks for something to be done (research, writing, code, a file), answer by adding or changing steps that will do it, with the right model, skills and tools, and say which step does it.
+- Never write what a step will make: no draft, policy, list, code or answer in your reply, not even a sample. Say in one line what each step hands over; the steps write it when the plan runs.`;
 
 // What the master model is given to read: its rules, the page guide while the Arena Master skill is not on the server, and
 // the text of each skill chosen for it (at most eight, as a chat holds at most ten pieces of instructions).
@@ -404,7 +405,15 @@ const planChanges = (before, after, pickers) => {
     if (!before || before === after) return [];
     const was = new Map(readSteps(before).map((step) => [step.id, step]));
     const now = new Map(readSteps(after).map((step) => [step.id, step]));
-    const edges = (text) => new Set(parseFlow(text).edges.map((edge) => `${edge.source}>${edge.target}`));
+    const edgeList = (text) => parseFlow(text).edges.map((edge) => [`${edge.source}>${edge.target}`, edge.data?.details || {}]);
+    const edges = (text) => new Set(edgeList(text).map(([key]) => key));
+    // A connector's settings are said too: whether it is a review link, how often work may go back, what passes on.
+    const linkSays = (details) => [
+        details.review === 'true' && 'as a review link',
+        details.sendback !== undefined && details.sendback !== '' && (details.sendback === '0' ? 'never sending work back' : `sending work back at most ${details.sendback === '1' ? 'once' : `${details.sendback} times`}`),
+        details.passes === 'summary' && 'passing on a summary'
+    ].filter(Boolean).join(', ');
+    const linkWas = new Map(edgeList(before)), linkNow = new Map(edgeList(after));
     const nameOf = (id) => now.get(id)?.name || was.get(id)?.name || id;
     const modelName = (step) => (step.model ? `${pickers.modelOf(step.device, step.model)?.displayName || step.model} on ${pickers.deviceOf(step.device)?.name || 'an unknown computer'}` : 'no model');
     const out = [];
@@ -425,7 +434,11 @@ const planChanges = (before, after, pickers) => {
     }
     for (const [id, step] of was) if (!now.has(id)) out.push(`deleted the step "${step.name}"`);
     const [a, b] = [edges(before), edges(after)];
-    for (const edge of b) if (!a.has(edge)) out.push(`connected "${nameOf(edge.split('>')[0])}" to "${nameOf(edge.split('>')[1])}"`);
+    for (const edge of b) {
+        const says = linkSays(linkNow.get(edge));
+        if (!a.has(edge)) out.push(`connected "${nameOf(edge.split('>')[0])}" to "${nameOf(edge.split('>')[1])}"${says ? `, ${says}` : ''}`);
+        else if (says !== linkSays(linkWas.get(edge))) out.push(`set the connector from "${nameOf(edge.split('>')[0])}" to "${nameOf(edge.split('>')[1])}" to ${says || 'the usual settings'}`);
+    }
     for (const edge of a) if (!b.has(edge)) out.push(`removed the connector from "${nameOf(edge.split('>')[0])}" to "${nameOf(edge.split('>')[1])}"`);
     return out;
 };
@@ -1273,7 +1286,7 @@ const ArenaPage = () => {
         if (details.role === 'checkpoint') {
             return [
                 ...head,
-                { key: 'timeout', label: 'Wait (minutes)', type: 'number', least: 1, most: 1440 },
+                { key: 'timeout', label: 'Wait (minutes)', type: 'number', least: 1, most: 1440, shown: (value) => `Waits ${value} min` },
                 { key: 'otherwise', label: 'With no answer', type: 'select', options: [{ value: 'go', label: 'Go on' }, { value: 'stop', label: 'Stop the run' }] }
             ];
         }
@@ -1870,7 +1883,8 @@ ${ask}` }, {
                         pickers={pickers}
                         master={project.master}
                         onMaster={(change) => {
-                            update(project.id, (entry) => ({ master: { ...entry.master, ...change } }));
+                            // Once a model is chosen, the line asking for one has done its work.
+                            update(project.id, (entry) => ({ master: { ...entry.master, ...change }, ...(change.model ? { messages: (entry.messages || []).filter((message) => !(message.from === 'error' && /^Choose a model for the master model/.test(message.text))) } : {}) }));
                             const chatId = project.master.chatId;
                             if (chatId && 'model' in change && change.model) chatService.update(chatId, { model: change.model, device: change.device || project.master.device }).catch(() => {});
                             if (chatId && 'skills' in change) masterGuidance(list(change.skills), pickers.skills).then((instructions) => chatService.update(chatId, { instructions, skills: [], tools: [] })).catch(() => {});

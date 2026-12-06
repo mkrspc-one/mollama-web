@@ -879,6 +879,7 @@ const flowChoices = (name) => FLOW_OPTIONS[name].map(([value, label]) => ({ valu
 const fieldList = (value) => String(value ?? '').split(',').map((item) => item.trim()).filter(Boolean);
 const fieldText = (field, value, values = {}) => {
   if (field.type === 'custom') return field.text ? [].concat(field.text(values) || []).filter(Boolean).join(' · ') : '';
+  if (field.shown) return value ? field.shown(String(value), values) : '';
   if (field.type === 'switch') return value === 'true' || value === true ? 'Yes' : '';
   const named = (item) => { const option = field.options?.find((entry) => entry.value === item); return option?.short || option?.label || item; };
   if (field.type === 'multiselect') return fieldList(value).map(named).join(', ');
@@ -2583,6 +2584,7 @@ const FlowCanvas = forwardRef(({
                   key={action.id}
                   size="xs"
                   variant="ghost"
+                  round
                   selected={(action.id === 'lock' && locked) || (action.id === 'map' && mapShown) || (action.id === 'snap' && snap) || (action.id === 'tidy' && arrangeOpen)}
                   disabled={Boolean(action.needs) && !actionReady[action.needs]}
                   title={`${action.label} (${action.keys})`}

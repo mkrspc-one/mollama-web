@@ -4,6 +4,9 @@ import { useNavigate, useParams } from 'react-router-dom';
 import ReactMarkdown from 'react-markdown';
 import remarkGfm from 'remark-gfm';
 import rehypeHighlight from 'rehype-highlight';
+import remarkBreaks from 'remark-breaks';
+import remarkMath from 'remark-math';
+import rehypeKatex from 'rehype-katex';
 import 'highlight.js/styles/github-dark.css';
 import {
     Page, Container, Card, Typography, Button, ButtonGroup, FloatingActionButton, Badge, Divider, Input, Select, Switch, Icon, Genie,
@@ -1612,10 +1615,19 @@ const MARKDOWN_PARTS = {
     td: ({ children }) => <Typography as="td" size="sm" padding="xs">{children}</Typography>
 };
 
+// Maths a model writes as LaTeX is drawn. A single $ stays a dollar ("$5 and $10") unless what it holds reads as LaTeX
+// (a command, ^, _ or braces); \( \) and \[ \] are read too. Code is never touched.
+const LATEX_SIGN = /\\[a-zA-Z]+|[\^_{}]/;
+const mathText = (text) => String(text ?? '').split(/(```[\s\S]*?(?:```|$)|`[^`\n]*`)/).map((part, at) => (at % 2 === 1 ? part
+    : part.replace(/\\\[([\s\S]+?)\\\]/g, (all, math) => `\n$$\n${math.trim()}\n$$\n`)
+        .replace(/\\\(([\s\S]+?)\\\)/g, (all, math) => `$$${math.trim()}$$`)
+        .replace(/(^|[^$\\\w])\$(?!\$)([^$\n]{1,200}?)\$(?![$\d])/g, (all, before, math) => (LATEX_SIGN.test(math) && !/^\s|\s$/.test(math) ? `${before}$$${math}$$` : all)))).join('');
+const MATH = [remarkMath, { singleDollarTextMath: false }];
+
 export const Markdown = React.memo(({ text }) => (
     <Container layout="block" padding="none" width="100%">
-        <ReactMarkdown remarkPlugins={[remarkGfm]} rehypePlugins={[[rehypeHighlight, { detect: true, ignoreMissing: true }]]} components={MARKDOWN_PARTS}>
-            {fenceBareBlocks(text)}
+        <ReactMarkdown remarkPlugins={[remarkGfm, remarkBreaks, MATH]} rehypePlugins={[[rehypeKatex, { throwOnError: false }], [rehypeHighlight, { detect: true, ignoreMissing: true }]]} components={MARKDOWN_PARTS}>
+            {mathText(fenceBareBlocks(text))}
         </ReactMarkdown>
     </Container>
 ));
@@ -1667,6 +1679,7 @@ const stepText = (step, active = false) => {
         return active ? `Reading how to draw ${step.input}…` : `Read how to draw ${step.input}`;
     }
     if (step.tool === 'Drawing check') return active ? 'Correcting what it drew…' : 'Corrected what it drew';
+    if (step.tool === 'Reply check') return active ? `Checking the reply: ${step.input}…` : `Checked the reply: ${step.input}`;
     if (step.tool === 'Question') return active ? 'Asking you a question…' : 'Asked you a question';
     if (step.tool === 'Skill file') return active ? `Reading ${step.input}…` : `Read ${step.input}`;
     if (step.tool === 'List files') return step.failed ? `Could not look in ${step.input}` : active ? `Looking in ${step.input}…` : `Looked in ${step.input}`;
@@ -1999,11 +2012,10 @@ const Message = ({ message, chatId, isLast, busy, onRegenerate, onEdit }) => {
                         <Button size="xs" variant="ghost" round title="Regenerate" aria-label="Regenerate" onClick={onRegenerate}><Icon name="FiRefreshCw" /></Button>
                     )}
                     {!mine && <ReplySaveAll content={message.content} />}
-                    {!mine && message.stats?.tokensPerSecond && (
-                        <Typography size="xxs" color="muted">{message.stats.tokensPerSecond} tokens per second</Typography>
-                    )}
-                    {!mine && message.stats?.requests > 0 && (
-                        <Typography size="xxs" color="muted" title="Where this reply's time went: reading what it was sent, writing, and waiting for tools">{timeSpent(message.stats)}</Typography>
+                    {!mine && (message.stats?.tokensPerSecond || message.stats?.requests > 0) && (
+                        <Typography size="xxs" color="muted" title="Where this reply's time went: reading what it was sent, writing, and waiting for tools">
+                            {[...(message.stats.tokensPerSecond ? [`${message.stats.tokensPerSecond} tokens per second`] : []), ...(message.stats.requests > 0 ? [timeSpent(message.stats)] : [])].join(' · ')}
+                        </Typography>
                     )}
                 </Container>
             )}
@@ -2060,11 +2072,13 @@ const MODEL_SETTINGS = [
     { key: 'num_ctx', label: 'Context size (tokens)', help: 'How much the model reads at once. Empty lets Mollama choose. Larger sizes use more memory.', min: 512, max: 262144, whole: true },
     { key: 'num_predict', label: 'Longest reply (tokens)', help: 'Stops a reply at this length. Empty or -1 means no limit.', min: -1, max: 100000, whole: true },
     { key: 'top_p', label: 'Word choice breadth (top p, 0 to 1)', help: 'Lower keeps to the most likely words. Empty uses the model setting.', min: 0, max: 1, whole: false },
+    { key: 'min_p', label: 'Least likely word kept (min p, 0 to 1)', help: 'Drops words far less likely than the best one. Around 0.05 is usual. Empty uses the model setting.', min: 0, max: 1, whole: false },
     { key: 'top_k', label: 'Words considered (top k)', help: 'How many likely next words the model picks from. Empty uses the model setting.', min: 0, max: 500, whole: true },
     { key: 'repeat_penalty', label: 'Repetition penalty', help: 'Higher discourages repeating the same words. Around 1.1 is usual.', min: 0, max: 5, whole: false },
     { key: 'seed', label: 'Seed', help: 'The same number gives the same reply to the same message. Empty gives a different reply each time.', min: null, max: null, whole: true }
 ];
-const emptySetup = { instructions: [], skills: null, tools: [], ...Object.fromEntries(MODEL_SETTINGS.map((setting) => [setting.key, ''])) };
+const THINK_CHOICES = [{ value: '', label: "The model's own setting" }, { value: 'on', label: 'Think before answering' }, { value: 'off', label: 'Answer without thinking' }];
+const emptySetup = { instructions: [], skills: null, tools: [], think: '', ...Object.fromEntries(MODEL_SETTINGS.map((setting) => [setting.key, ''])) };
 
 // Chats seen on this visit, per account and in memory only, so coming back to the page or to a chat shows it at once
 // while it is read again. Never another chat's content: a chat not seen yet shows a loading line until it arrives.
@@ -2131,7 +2145,6 @@ const ChatPage = () => {
     const [heavy, setHeavy] = useState(null);
     const [pop, setPop] = useState(null);
     const [view, setView] = useState('main');
-    const [advancedOpen, setAdvancedOpen] = useState(false);
     const [working, setWorking] = useState(null);
     const [draftSetup, setDraftSetup] = useState(emptySetup);
     const [draftModel, setDraftModel] = useState(null);
@@ -2312,6 +2325,7 @@ const ChatPage = () => {
             ...(typing ? now : {
                 instructions: chat.instructions || [],
                 ...Object.fromEntries(MODEL_SETTINGS.map((setting) => [setting.key, chat.options?.[setting.key] ?? ''])),
+                think: chat.options?.think === true ? 'on' : chat.options?.think === false ? 'off' : '',
                 num_ctx: chat.options?.num_ctx ?? ''
             }),
             skills: chat.skills || null,
@@ -2404,6 +2418,7 @@ const ChatPage = () => {
             const clean = setting.whole ? Math.round(value) : value;
             options[setting.key] = setting.min === null ? clean : Math.min(setting.max, Math.max(setting.min, clean));
         }
+        if (setup.think === 'on' || setup.think === 'off') options.think = setup.think === 'on';
         const instructions = setup.instructions
             .filter((item) => item.text.trim())
             .map((item, index) => ({ name: item.name.trim() || `Instruction ${index + 1}`, text: item.text, source: item.source || 'ai-base', path: item.path || null }));
@@ -2454,8 +2469,8 @@ const ChatPage = () => {
         if (event.type === 'note') setLive((now) => now && { ...now, note: event.text || null });
         if (event.type === 'clock') setLive((now) => now && { ...now, since: Date.now() - event.workedMs });
         if (event.type === 'context') setLive((now) => now && { ...now, context: event.context });
-        if (event.type === 'thinking') setLive((now) => now && { ...now, thinking: now.thinking + event.text });
-        if (event.type === 'token') setLive((now) => now && { ...now, content: now.content + event.text });
+        if (event.type === 'thinking') setLive((now) => now && { ...now, loaded: true, thinking: now.thinking + event.text });
+        if (event.type === 'token') setLive((now) => now && { ...now, loaded: true, content: now.content + event.text });
         if (event.type === 'replace') setLive((now) => now && { ...now, content: event.text });
         if (event.type === 'tool') setLive((now) => now && { ...now, draft: '', steps: [...(now.steps || []), { tool: event.tool, input: event.input, sent: event.sent }] });
         if (event.type === 'draft') setLive((now) => now && { ...now, draft: (now.draft || '') + event.text });
@@ -3138,7 +3153,7 @@ const ChatPage = () => {
                                             }}>{label}</Button>
                                         ))}
                                     >
-                                        {live.permission.asks && live.permission.asks !== 'change things' ? `${live.permission.tool} asks to ${live.permission.asks}.` : `${live.permission.tool} can change things.`} Allow it to run?{live.permission.minutes > 0 ? ` With no answer in ${live.permission.minutes} minutes, Mollama does not run it.` : ''}
+                                        {live.permission.asks && live.permission.asks !== 'change things' ? `${live.permission.tool} asks to ${live.permission.asks.replace(/[.\s]+$/, '')}.` : `${live.permission.tool} can change things.`} Allow it to run?{live.permission.minutes > 0 ? ` With no answer in ${live.permission.minutes} minutes, Mollama does not run it.` : ''}
                                     </Notice>
                                 )}
                                 {live.thinking && <Thinking text={live.thinking} startOpen={!live.stopping} />}
@@ -3203,7 +3218,7 @@ const ChatPage = () => {
                                 onUpload={(file) => attach((target, index) => chatService.attachUpload(target.id, file, index))}
                             />
                             <Pop
-                                label={articles.length > 0 ? `Skills and instructions (${articles.length} added)` : 'Skills and instructions'}
+                                label={articles.length > 0 ? `Skills, instructions and model settings (${articles.length} added)` : 'Skills, instructions and model settings'}
                                 icon="FiZap"
                                 iconOnly
                                 size="xs"
@@ -3214,11 +3229,12 @@ const ChatPage = () => {
                                 width={view === 'skills' ? '1040px' : '480px'}
                                 tall
                             >
-                {(view === 'skills' || view === 'main') && (
+                {(view === 'skills' || view === 'main' || view === 'model') && (
                     <Container layout="flex" wrap={false} align="center" justify="between" gap="xs" padding="none" width="100%">
                         <ButtonGroup size="xs" justify="start" selectable={false}>
                             {skills.length > 0 && <Button size="xs" selected={view === 'skills'} onClick={() => setView('skills')}>{`Skills · ${activeSkills.length}`}</Button>}
                             <Button size="xs" selected={view === 'main'} onClick={() => setView('main')}>{`Instructions · ${articles.length}`}</Button>
+                            <Button size="xs" selected={view === 'model'} onClick={() => setView('model')}>Model</Button>
                         </ButtonGroup>
                         {view === 'skills' && <Button size="xs" variant="ghost" disabled={!draftSetup.skills} onClick={() => switchSetup({ skills: null })}>Use defaults</Button>}
                     </Container>
@@ -3285,26 +3301,38 @@ const ChatPage = () => {
                                 <Icon name="FiBookmark" size="xs" />Saved
                             </Button>
                         </Container>
-                        {advancedOpen && (
-                            <>
-                                <Container layout="grid" columns={2} gap="xs" padding="none" width="100%">
-                                    {MODEL_SETTINGS.map((setting) => (
-                                        <Input
-                                            key={setting.key}
-                                            label={setting.label}
-                                            helpText={setting.help}
-                                            type="number"
-                                            size="xs"
-                                            width="100%"
-                                            value={draftSetup[setting.key]}
-                                            onChange={(event) => setDraftSetup((now) => ({ ...now, [setting.key]: event.target.value }))}
-                                        />
-                                    ))}
-                                </Container>
-                            </>
-                        )}
-                        <Container layout="flex" align="center" justify="between" gap="xs" padding="none" width="100%">
-                            <Button size="xs" variant="ghost" onClick={() => setAdvancedOpen((open) => !open)}>{advancedOpen ? 'Hide advanced' : 'Advanced'}</Button>
+                        <Container layout="flex" align="center" justify="end" gap="xs" padding="none" width="100%">
+                            <Button size="xs" color="primary" onClick={saveSetup}>{chat ? 'Save' : 'Use for this chat'}</Button>
+                        </Container>
+                    </>
+                )}
+                {view === 'model' && (
+                    <>
+                        <Typography size="xs" color="muted">How this chat's model picks its words. Leave a box empty to use the model's own setting.</Typography>
+                        <Select
+                            size="xs"
+                            label="Thinking"
+                            helpText="A model that can think first is slower but better at hard problems. Models that cannot think ignore this."
+                            options={THINK_CHOICES}
+                            value={draftSetup.think}
+                            onChange={(value) => setDraftSetup((now) => ({ ...now, think: value }))}
+                            width="100%"
+                        />
+                        <Container layout="grid" columns="auto-xs" gap="xs" padding="none" width="100%">
+                            {MODEL_SETTINGS.map((setting) => (
+                                <Input
+                                    key={setting.key}
+                                    label={setting.label}
+                                    helpText={setting.help}
+                                    type="number"
+                                    size="xs"
+                                    width="100%"
+                                    value={draftSetup[setting.key]}
+                                    onChange={(event) => setDraftSetup((now) => ({ ...now, [setting.key]: event.target.value }))}
+                                />
+                            ))}
+                        </Container>
+                        <Container layout="flex" align="center" justify="end" gap="xs" padding="none" width="100%">
                             <Button size="xs" color="primary" onClick={saveSetup}>{chat ? 'Save' : 'Use for this chat'}</Button>
                         </Container>
                     </>

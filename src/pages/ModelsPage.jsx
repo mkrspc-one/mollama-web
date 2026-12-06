@@ -306,6 +306,13 @@ const LAB_SHOWN = {
 };
 // The thing a step is about: its Genie is open when the step is.
 const LAB_FIRST = { lessons: 'tray', train: 'cabinet', exam: 'exam', result: 'cabinet' };
+// A thing the Lab would do that is not built, said where it would be.
+const LabNotYet = ({ text }) => (
+    <Container layout="flex" align="start" gap="xs" padding="none" width="100%" wrap={false}>
+        <Badge size="xxs" color="warning">Not yet</Badge>
+        <Typography size="xxs" color="muted">{text}</Typography>
+    </Container>
+);
 const LAB_DROPS = { 'cards:model': 'Drop to train on these lessons', 'model:exam': 'Drop to sit the exam, before and after' };
 const LAB_MATRICES = {
     query: 'Turns each word into a question: what am I looking for?', key: 'Gives each earlier word a label the questions are matched against.',
@@ -703,6 +710,10 @@ const LabTab = ({ device, onSteps }) => {
     const locked = Boolean(working) || busy;
     const level = pick?.kind === 'drawer' || pick?.kind === 'folder' || pick?.kind === 'file';
     const job = lab?.training || null;
+    // An exercise teaches facts or habits; a model set to learn the other kind learns it badly (2026-12-05 validation).
+    const kindNow = lab?.kind || form.kind;
+    const canTrain = Boolean(lab) && lab.teach >= least && (!job || ['failed', 'stopped'].includes(job.status) || lab.result === 'thrown');
+    const kindClash = exerciseNow?.kind && exerciseNow.kind !== kindNow ? `"${exerciseNow.name}" teaches ${exerciseNow.kind}, but this model is set to learn ${kindNow}, which teaches it badly.${lab ? ' Start a new project to change that.' : ' Click the model to change it.'}` : null;
     // Why the helper cannot write the chosen exercise right now, if it cannot.
     const cannotWrite = locked ? 'Wait for what is running to end.' : missing || (!exerciseNow || exerciseNow.soon ? 'Choose an exercise.' : exerciseNow.needs === 'book' && !hasBook ? 'This exercise is written from your book. Give one first: click the book.' : null);
 
@@ -862,6 +873,7 @@ const LabTab = ({ device, onSteps }) => {
                             ))}
                         </ButtonGroup>
                         {exerciseNow && note(`${exerciseNow.teaches} ${exerciseNow.needs === 'book' ? 'Written from your book.' : 'Needs no book.'}`)}
+                        {kindClash && note(kindClash, 'warning')}
                     </Container>
                     {writing ? (
                         <Container layout="flex" align="center" gap="sm" padding="none" width="100%" wrap={false}>
@@ -876,16 +888,23 @@ const LabTab = ({ device, onSteps }) => {
                         </Container>
                     )}
                     {note('An exercise is the kind of lesson. Following it, the helper writes the lesson cards: the questions and answers the model learns from.')}
-                    {lab?.writing.status === 'failed' && note(lab.writing.detail, 'error')}
+                    <LabNotYet text="The helper's terms are not checked for a ban on training from its answers. Read them yourself." />
+                    {lab?.writing.detail && ['failed', 'done'].includes(lab.writing.status) && note(lab.writing.detail, lab.writing.status === 'failed' ? 'error' : 'warning')}
                     <Button size="xxs" flat onClick={() => setMore((now) => !now)}><Icon name={more ? 'FiChevronDown' : 'FiChevronRight'} size="xs" />{`${exercises.filter((one) => one.soon).length} more exercises are not built yet`}</Button>
                     {more && exercises.filter((one) => one.soon).map((one) => <Typography key={one.id} as="p" size="xxs" color="muted">{`${one.name}: ${one.soon.replace(/^Not yet: /, '')}`}</Typography>)}
                 </>
             );
             case 'tray': return lab?.lessons.length || writing ? (
                 <>
-                    {note(writing ? `${lab.helper.model} is writing them now.` : lab.writing.detail, lab.writing.status === 'failed' ? 'error' : 'muted')}
+                    {note(writing ? `${lab.helper.model} is writing them now.` : lab.writing.detail, lab.writing.status === 'failed' ? 'error' : 'warning')}
                     {!writing && lab.teach < least && note(`Training needs ${least} to learn from. Have the helper write another exercise.`, 'warning')}
-                    {!writing && lab.teach >= least && note('Read them, change what is wrong, then carry the cards onto the model to train.')}
+                    {!writing && canTrain && (
+                        <Container layout="flex" align="center" justify="between" gap="sm" padding="none" width="100%" wrap={false}>
+                            <Typography size="xxs" color="muted">Read them and change what is wrong. Then train, or carry the cards onto the model.</Typography>
+                            <Button size="xs" color="primary" disabled={locked} onClick={train}><Icon name="FiPlay" size="xs" />Train</Button>
+                        </Container>
+                    )}
+                    {!writing && lab.teach >= least && !canTrain && note('Read them and change what is wrong. Training again is done by carrying the cards onto the model.')}
                     <Container layout="flex-column" gap="sm" padding="none" width="100%">
                         {lab.lessons.map((lesson) => (
                             <LabLesson key={lesson.id} lesson={lesson} locked={locked}
@@ -898,7 +917,10 @@ const LabTab = ({ device, onSteps }) => {
             case 'cabinet': return lab ? (
                 <>
                     {job && <Container layout="flex" align="center" gap="xs" padding="none"><Badge size="xxs" color={jobColor}>{jobLabel}</Badge>{lab.result === 'kept' && <Badge size="xxs" color="success">Kept</Badge>}</Container>}
-                    {!job && note(lab.teach >= least ? 'Carry the lesson cards onto the model to train it.' : `Training needs ${least} lesson cards. There are ${lab.teach}.`)}
+                    {!job && note(lab.teach >= least ? 'Train it on the lesson cards, or carry the cards onto the model.' : `Training needs ${least} lesson cards. There are ${lab.teach}.`)}
+                    {!job && kindClash && note(kindClash, 'warning')}
+                    {canTrain && job && <Button size="xs" color="primary" disabled={locked} onClick={train}><Icon name="FiPlay" size="xs" />Train again on {lab.teach} lessons</Button>}
+                    {!job && lab.teach >= least && <Button size="xs" color="primary" disabled={locked} onClick={train}><Icon name="FiPlay" size="xs" />Train on {lab.teach} lessons</Button>}
                     {job && TRAIN_LIVE.includes(job.status) && (
                         <>
                             <ProgressBar size="xs" width="100%" value={job.percent} color="primary" aria-label="Training" />
@@ -907,7 +929,8 @@ const LabTab = ({ device, onSteps }) => {
                         </>
                     )}
                     {job && ['failed', 'stopped'].includes(job.status) && note(job.detail, 'error')}
-                    {job?.status === 'done' && note(`Trained in ${spanOf(job.seconds || 0)}. ${lab.exam.status === 'done' ? '' : 'Carry the model onto the exam desk.'}`)}
+                    {job?.status === 'done' && note(`Trained in ${spanOf(job.seconds || 0)}. ${lab.exam.status === 'done' || lab.result === 'thrown' ? '' : 'Give it the exam at the desk.'}`)}
+                    {lab.result === 'thrown' && note(`${lab.name} was thrown away: it is no longer on ${pc?.name || 'its computer'}. Train again on these cards, or start a new project.`)}
                     {adapter && note(`Note sheets (an adapter of size ${adapter.r}): ${labCount(adapter.all)} numbers learn, on ${adapter.every ? 'every matrix' : 'attention\'s query and value'} of all ${shape.blocks} layers. The model's own ${labCount(shape.params)} stay.`)}
                     {job?.status === 'done' && stage === 'train' && <Button size="xs" color="primary" onClick={() => setStage('exam')}>To the exam<Icon name="FiArrowRight" size="xs" /></Button>}
                     {job?.status === 'done' && lab.result !== 'thrown' && lab.exam.status === 'done' && (
@@ -934,11 +957,13 @@ const LabTab = ({ device, onSteps }) => {
                         <Button size="xs" selected={form.kind === 'facts'} title="Things to know. Learns far more, and may cost a little of what it knew." onClick={() => set('kind')('facts')}>Facts</Button>
                         <Button size="xs" selected={form.kind === 'habits'} title="How to behave and what shape to answer in. What it knew stays whole." onClick={() => set('kind')('habits')}>Habits</Button>
                     </ButtonGroup>
+                    <LabNotYet text="Training on a Mac or on a rented graphics card, and merging two trained models, are not built." />
                 </>
             );
             case 'exam': case 'bead': return lab ? (
                 <>
-                    {lab.exam.status === 'idle' && note(job?.status === 'done' ? 'Carry the model onto the exam desk.' : 'The model sits its exam once it is trained.')}
+                    {lab.exam.status === 'idle' && note(job?.status === 'done' && lab.result !== 'thrown' ? 'It asks the model as it was and as it became the same questions. Start it here, or carry the model onto the desk.' : 'The model sits its exam once it is trained.')}
+                    {['idle', 'failed'].includes(lab.exam.status) && job?.status === 'done' && lab.result !== 'thrown' && <Button size="xs" color="primary" disabled={locked} onClick={examine}><Icon name="FiPlay" size="xs" />Start the exam</Button>}
                     {lab.exam.status === 'running' && (
                         <>
                             <ProgressBar size="xs" width="100%" value={lab.exam.percent} color="primary" aria-label="The exam" />
@@ -956,6 +981,7 @@ const LabTab = ({ device, onSteps }) => {
                             </Container>
                         );
                     })}
+                    {p.kind === 'exam' && tests.length > 0 && note(`Each test is small: one answer moves its mark by ${Math.max(...tests.map((test) => Math.round(100 / Math.max(1, test.of))))} points or less, and two sittings can differ by that much, so a change that size may be chance. The original usually runs at 4 bits here and the trained model at 8.`)}
                     {p.kind === 'exam' && lab.exam.status === 'done' && stage === 'exam' && <Button size="xs" color="primary" onClick={() => setStage('result')}>To the result<Icon name="FiArrowRight" size="xs" /></Button>}
                 </>
             ) : note('The model sits its exam once it is trained.');
@@ -979,7 +1005,7 @@ const LabTab = ({ device, onSteps }) => {
         ...LAB_LABELS,
         book: hasBook ? book.name || 'Your book' : 'Your book · none yet', helper: helperName ? `Helper · ${helperName}` : 'Helper · not chosen',
         recipe: exerciseNow ? `Exercise · ${exerciseNow.name}` : 'Exercise', tray: lab?.lessons.length ? `Lesson cards · ${lab.lessons.length}` : 'Lesson cards',
-        model: lab ? `${lab.model} → ${lab.name}` : shape.model || 'The model · not chosen'
+        model: lab ? (lab.result === 'thrown' ? `${lab.model} · ${lab.name} thrown away` : `${lab.model} → ${lab.name}`) : shape.model || 'The model · not chosen'
     };
     const drops = { ...LAB_DROPS, 'book:helper': `Drop to have the helper write "${exerciseNow?.name || 'lessons'}" from this book` };
     return (

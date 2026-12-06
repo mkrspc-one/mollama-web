@@ -37,6 +37,11 @@ const glide = (change) => {
  *   - Callbacks available for show/hide events with item context
  *   - Table variant: Genie attaches to the entire row, positioned based on row location
  */
+// The rows, cells and cards are written inside Data, so each render makes new functions of them. Drawn as their own
+// components they would be a new type every time, and React would remount every row (losing hover and replaying the
+// row animation) whenever the page above re-rendered. One stable component calls them instead, so rows only update.
+const DataPiece = ({render, ...props}) => render(props);
+
 // The footer of anything shown a page at a time: how many per page on the left, then anything passed in (the table
 // puts its sort choice there), and on the right first, previous, five page numbers, next and last. On a screen as
 // narrow as a phone the page buttons take a line of their own and show three numbers, so nothing runs off the side.
@@ -719,7 +724,7 @@ export const Data = forwardRef(({
                             </td>
                         )}
                         {visibleFields.map(field => (
-                            <TableCell
+                            <DataPiece render={TableCell}
                                 key={`${item.id || rowIndex}-${field}`}
                                 item={item}
                                 field={field}
@@ -767,7 +772,7 @@ export const Data = forwardRef(({
                         </thead>
                         <tbody className="table-body">
                         {paginatedFilteredData.map((item, index) => (
-                            <TableRow
+                            <DataPiece render={TableRow}
                                 key={item.id || index}
                                 item={item}
                                 rowIndex={index + (page - 1) * pageSize}
@@ -847,7 +852,7 @@ export const Data = forwardRef(({
             return (
                 <Container padding="none" className="data-item-container data-card-grid">
                     {paginatedFilteredData.length === 0 ? emptyItems : paginatedFilteredData.map((item, index) => (
-                        <DataCard key={item.id || index} item={item} index={index}/>
+                        <DataPiece render={DataCard} key={item.id || index} item={item} index={index}/>
                     ))}
                 </Container>
             );
@@ -900,7 +905,7 @@ export const Data = forwardRef(({
             return (
                 <Container padding="none" className="data-item-container data-list">
                     {paginatedFilteredData.length === 0 ? emptyItems : paginatedFilteredData.map((item, index) => (
-                        <DataRow key={item.id || index} item={item} index={index}/>
+                        <DataPiece render={DataRow} key={item.id || index} item={item} index={index}/>
                     ))}
                 </Container>
             );
