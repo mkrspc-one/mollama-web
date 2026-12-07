@@ -3,6 +3,7 @@ import { Page, Container, Card, Typography, Button, ButtonGroup, Badge, Icon, In
 import { useNavigate } from 'react-router-dom';
 import { useNotification } from '@contexts/NotificationContext';
 import { loadHairline } from './DevicesPage';
+import { ModelPicker } from './ChatPage';
 import { chatService, deviceService, modelService, providerService, trainingService, labService, describeError, useGuide, onReturn } from '../client/ai.client';
 
 const MEMORY_EVERY_MS = 4000;
@@ -331,6 +332,11 @@ const LAB_STYLE = `
 [data-lab="at"]{width:0;height:0}
 [data-lab="label"]{font-size:11px;line-height:1;padding:3px 6px;border-radius:999px;color:var(--text-muted);background:color-mix(in srgb,var(--background-color) 82%,transparent);border:1px solid var(--border-color)}
 [data-lab="label"][data-off],[data-lab="drop"][data-off]{display:none}
+[data-lab="label"][data-state="now"]{color:var(--primary-color);border-color:var(--primary-color)}
+[data-lab="label"][data-state="done"]{color:var(--success-color);border-color:var(--success-color)}
+[data-lab="label"][data-state="warn"]{color:var(--warning-color);border-color:var(--warning-color)}
+[data-lab="label"][data-state="err"]{color:var(--error-color);border-color:var(--error-color)}
+[data-lab="label"][data-state="wait"]{opacity:.7}
 [data-lab="drop"]{font-size:12px;line-height:1.2;padding:5px 9px;border-radius:999px;color:var(--background-color);background:var(--primary-color)}
 [data-lab="drop"][data-over]{background:var(--success-color)}
 [data-lab-hint]{pointer-events:none}
@@ -431,7 +437,7 @@ const LabMeta = ({ rows, wide = false }) => {
 const labSources = new Map();
 const labSource = (path) => {
     if (!labSources.has(path)) {
-        const request = fetch(path).then((reply) => {
+        const request = fetch(path, { cache: 'no-cache' }).then((reply) => {
             if (!reply.ok) throw new Error('missing');
             return reply.text();
         });
@@ -558,7 +564,7 @@ const LabScene = ({ data, stage, level, first, labels, drops, panel, hint, calls
         <>
             <div data-lab="stage">{failed ? <Typography size="xs" color="muted">The drawing could not be loaded.</Typography> : <div ref={host} />}</div>
             <div data-lab="labels" ref={marks} aria-hidden="true">
-                {Object.entries(labels).map(([id, text]) => <span key={id} data-lab="label" data-id={id} data-off="">{text}</span>)}
+                {Object.entries(labels).map(([id, text]) => <span key={id} data-lab="label" data-id={id} data-off="" data-state={data.labelStates?.[id] || undefined}>{text}</span>)}
             </div>
             <div data-lab="float">
                 <span ref={drop} data-lab="drop" data-off="" {...(dragging?.over ? { 'data-over': '' } : {})} role="status">{into ? drops[`${dragging.what}:${into}`] || '' : ''}</span>
@@ -626,6 +632,10 @@ const LabTab = ({ device, onSteps }) => {
     const [computers, setComputers] = useState([]);
     const [computer, setComputer] = useState(null);
     const [helpers, setHelpers] = useState([]);
+    // The helper is chosen with the chat's own computer and model picker: the places an open model runs, and their models.
+    const [helperPlaces, setHelperPlaces] = useState({ devices: [], models: {} });
+    const [helperOpen, setHelperOpen] = useState(false);
+    const [helperDevice, setHelperDevice] = useState(null);
     const [form, setForm] = useState({ model: '', name: '', kind: 'facts', helper: '', book: { name: '', bytes: 0, text: '', chars: 0, whole: 0, passages: 0 } });
     const [exercise, setExercise] = useState('subject');
     const [more, setMore] = useState(false);
@@ -660,15 +670,24 @@ const LabTab = ({ device, onSteps }) => {
         trainingService.models(pc.id, form.kind).then(setModels).catch(() => setModels({ computer: { ready: false, reason: `${pc.name} did not answer.` }, models: [] }));
     }, [pc?.id, pc?.name, form.kind]);
     useEffect(() => {
-        deviceService.listPickable().then(async (result) => {
+        let gone = false;
+        deviceService.listPickable().then((result) => {
             // An open model only: on a computer, a pool or a rented card, or on Cloud. A service joined with a key of one's own is left out.
+            // The places show at once; each one's models arrive on their own, so a slow computer holds up no other.
             const places = result.devices.filter((one) => one.online !== false && !one.paused && (one.kind !== 'cloud' || one.service === 'cloud' || one.provider === 'cloud'));
-            const lists = await Promise.all(places.map((one) => {
+            if (gone) return;
+            setHelperPlaces({ devices: places, models: {} });
+            setHelpers([]);
+            for (const one of places) {
                 const where = one.kind === 'cloud' ? 'Cloud, uses credit' : one.rental ? `${one.name}, rented` : one.name;
-                return modelService.installedOn(one.id).then((answer) => (answer.models || []).filter((model) => model.canChat !== false).map((model) => ({ value: `${one.id}|${model.name}`, label: `${model.name} · ${where}`, name: model.name, where, parameterSize: model.parameterSize, quantization: model.quantization, contextLength: model.contextLength }))).catch(() => []);
-            }));
-            setHelpers(lists.flat());
-        }).catch(() => setHelpers([]));
+                modelService.installedOn(one.id).then((answer) => (answer.models || []).filter((model) => model.canChat !== false).map((model) => ({ ...model, displayName: model.displayName || model.name, value: `${one.id}|${model.name}`, label: `${model.name} · ${where}`, name: model.name, where }))).catch(() => null).then((list) => {
+                    if (gone) return;
+                    setHelperPlaces((now) => ({ ...now, models: { ...now.models, [one.id]: list ? { list } : { list: [], failed: true } } }));
+                    if (list) setHelpers((now) => [...now.filter((entry) => !entry.value.startsWith(`${one.id}|`)), ...list]);
+                });
+            }
+        }).catch(() => { if (!gone) { setHelpers([]); setHelperPlaces({ devices: [], models: {} }); } });
+        return () => { gone = true; };
     }, [pc?.id]);
     const id = lab?.id || null;
     const reload = useCallback(() => (id ? labService.get(id).then((result) => setLab(result.lab)).catch(() => {}) : null), [id]);
@@ -679,11 +698,24 @@ const LabTab = ({ device, onSteps }) => {
         const timer = working ? setInterval(reload, 3000) : null;
         return () => { window.removeEventListener('mollama-lab-changed', heard); clearInterval(timer); };
     }, [id, reload, working]);
+    // The room is framed between the page's rails as they are drawn: the buttons on the left, the computer's facts on the right.
+    const [rails, setRails] = useState({ l: 150, r: 60 });
     useEffect(() => {
-        const sized = () => setNarrow(window.innerWidth <= 760);
+        const sized = () => {
+            setNarrow(window.innerWidth <= 760);
+            const edge = (side, pick) => [...document.querySelectorAll(`.page-rail-${side} > *`)].map((one) => one.getBoundingClientRect()).filter((box) => box.width > 0).reduce(pick, null);
+            const left = edge('left', (most, box) => Math.max(most ?? 0, box.right));
+            const right = edge('right', (least, box) => Math.min(least ?? window.innerWidth, box.left));
+            // The same room is kept free on both sides, so the room stays in the middle of the screen.
+            const side = Math.max(left ? Math.round(left + 32) : 40, right ? Math.round(window.innerWidth - right + 32) : 40);
+            const next = { l: side, r: side };
+            setRails((now) => (now.l === next.l && now.r === next.r ? now : next));
+        };
+        sized();
+        const later = setTimeout(sized, 300);
         window.addEventListener('resize', sized);
-        return () => window.removeEventListener('resize', sized);
-    }, []);
+        return () => { clearTimeout(later); window.removeEventListener('resize', sized); };
+    }, [stage, lab?.id]);
     // A training that ends moves the room on to the exam; nothing else changes the step by itself.
     const trained = lab?.training?.status;
     const wasTrained = useRef(trained);
@@ -813,16 +845,33 @@ const LabTab = ({ device, onSteps }) => {
     // The cards in the tray, each with the mark of its exercise: one card a lesson until the stack is full.
     const stack = lab ? Array.from({ length: Math.min(12, lab.lessons.length) }, (_, at) => exercises.findIndex((one) => one.id === lab.lessons[Math.floor((at * lab.lessons.length) / Math.min(12, lab.lessons.length))].from)).join() : '';
     const tall = Math.round(window.innerHeight * 0.4);
+    // Where each thing in the room stands: not reached yet (plain), the person's turn (primary), done (success), or a
+    // problem (warning, error). The room and its labels are coloured by it.
+    const lessonsHave = lab?.lessons.length || 0, teach = lab?.teach || 0;
+    const trainedOk = job?.status === 'done' && lab?.result !== 'thrown';
+    const training = Boolean(job && TRAIN_LIVE.includes(job.status));
+    const states = {
+        book: hasBook ? 'done' : 'now',
+        helper: lab?.writing.status === 'failed' ? 'err' : writing ? 'now' : kindClash ? 'warn' : !hasBook ? 'wait' : lessonsHave > 0 ? 'done' : 'now',
+        tray: writing ? 'now' : lessonsHave === 0 ? 'wait' : teach < least ? 'warn' : trainedOk || training ? 'done' : 'now',
+        model: job?.status === 'failed' ? 'err' : lab?.result === 'thrown' ? 'warn' : training ? 'now' : trainedOk ? 'done' : !chosen ? 'now' : teach >= least ? 'now' : 'wait',
+        exam: lab?.exam.status === 'failed' ? 'err' : lab?.exam.status === 'running' ? 'now' : lab?.exam.status === 'done' ? 'done' : trainedOk ? 'now' : 'wait',
+        scratch: 'wait', blank: 'wait'
+    };
+    const statesKey = JSON.stringify(states);
+    const labelStates = { ...states, recipe: kindClash ? 'warn' : !exerciseNow ? 'now' : lessonsHave > 0 ? 'done' : 'now' };
+    const labelKey = JSON.stringify(labelStates);
     const data = useMemo(() => ({
         ...shape,
+        states: JSON.parse(statesKey), labelStates: JSON.parse(labelKey),
         exercises, exercise: exerciseNow?.id || null, helper: { model: helperName }, writing, book: hasBook,
         marks: stack ? stack.split(',').map(Number) : [], lessons: lab?.lessons.length || 0,
         notes: adapter ? { attention: adapter.share } : null,
         exam: { tests },
-        inset: narrow ? { t: 70, b: tall + 40 } : { l: 150, t: 30, r: 60, b: tall },
-        insetLevel: narrow ? { t: 70, b: tall + 40 } : { l: 150, t: 60, r: 400 }
+        inset: narrow ? { t: 70, b: tall + 40 } : { l: rails.l, t: 30, r: rails.r, b: tall },
+        insetLevel: narrow ? { t: 70, b: tall + 40 } : { l: rails.l, t: 60, r: Math.max(400, rails.r) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    }), [shape, exercises, exerciseNow?.id, stack, lab?.lessons.length, helperName, writing, hasBook, adapter?.share, tests, narrow, tall]);
+    }), [shape, exercises, exerciseNow?.id, stack, lab?.lessons.length, helperName, writing, hasBook, adapter?.share, tests, narrow, tall, rails, statesKey, labelKey]);
     const context = { adapter, lab, book, shape, chosen, kind: lab?.kind || form.kind, helper: helperName, helperOf, tests, exercise: exerciseNow, side, job };
     const calls = {
         onPick: (value) => { setPick(value); setHover(null); }, onHover: setHover, onDrop, accepts,
@@ -862,7 +911,31 @@ const LabTab = ({ device, onSteps }) => {
             );
             case 'helper': return (
                 <>
-                    <Select size="sm" label="Helper model" width="100%" placeholder="Choose an open model" value={helperValue} disabled={locked} options={helpers.map(({ value, label }) => ({ value, label }))} onChange={(value) => pickHelper(String(value))} />
+                    <Container layout="flex-column" gap="xs" padding="none" width="100%">
+                        <Typography size="xxs" weight="semibold">Helper model</Typography>
+                        {(() => {
+                            const [chosenDevice, chosenModel] = (helperValue || '').split('|');
+                            const place = helperDevice || chosenDevice || helperPlaces.devices[0]?.id || null;
+                            const entry = helperPlaces.models[place] || {};
+                            return (
+                                <ModelPicker
+                                    devices={helperPlaces.devices}
+                                    currentDevice={place}
+                                    models={entry.list || []}
+                                    modelsLoaded={Boolean(entry.list)}
+                                    modelState={{ device: place, failed: entry.failed, others: [] }}
+                                    framed
+                                    size="sm"
+                                    currentModel={place === chosenDevice ? chosenModel : ''}
+                                    onDevice={setHelperDevice}
+                                    onModel={(name) => { pickHelper(`${place}|${name}`); setHelperOpen(false); }}
+                                    open={helperOpen && !locked}
+                                    onOpen={() => { if (!locked) setHelperOpen(true); }}
+                                    onClose={() => setHelperOpen(false)}
+                                />
+                            );
+                        })()}
+                    </Container>
                     <Container layout="flex-column" gap="xs" padding="none" width="100%">
                         <Typography size="xxs" weight="semibold">What to teach</Typography>
                         <ButtonGroup size="xs" selectable={false} wrap justify="start">

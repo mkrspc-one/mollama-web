@@ -24,7 +24,8 @@
  *   writing (the helper is writing now), book (one was given), marks [exercise index of each card in the tray, up to 12],
  *   lessons (how many were written), exam {tests:[{name, before, after}]}, notes {attention: share} once the model is
  *   trained (adapter sheets clip onto every layer; its own numbers stay), stage, inset {l, r, t, b} (pixels the page
- *   keeps free) and insetLevel (the same while a layer is open).
+ *   keeps free), insetLevel (the same while a layer is open) and states {book, helper, tray, model, exam, scratch, blank}:
+ *   each 'wait' (not reached yet, drawn plain), 'now' (the person's turn, primary), 'done' (success), 'warn' or 'err'.
  * on.read(text), on.pick(payload|null), on.hover(payload|null), on.change({exam}), on.drag(info|null), on.drop({what, on}),
  * on.accepts(what) -> [places], on.frame().
  */
@@ -657,7 +658,7 @@ function mount({ HL, S, host, data, on = {} }) {
     return boxPts(dx + 1, yc - 11, dz + 1, dx + DW - 1, yc + 11, dz + top + 4).concat(boxPts(dx, yf, dz, dx + DW, yf + FRONT + 3, dz + DH));
   }
   // The page says how much of the stage its floating cards cover (data.inset, in pixels); the view is framed in what is left.
-  function frameTo(pts, dur, margin, max, inset) {
+  function frameTo(pts, dur, margin, max, inset, whole) {
     const ins = { l: 0, r: 0, t: 0, b: 0, ...(inset || data.inset || {}) }, now = clock(), W = sc.w, H = sc.h;
     const fw = Math.max(220, W - ins.l - ins.r), fh = Math.max(180, H - ins.t - ins.b);
     sc.w = fw; sc.h = fh;
@@ -666,7 +667,27 @@ function mount({ HL, S, host, data, on = {} }) {
     const cam = sc.cam, S_ = cam.scale.to, az = cam.az.t, k = Math.sin(cam.el.t), X = -((ins.l - ins.r) / 2) / S_, Y = -((ins.t - ins.b) / 2) / (S_ * k);
     tset(cam.tx, cam.tx.to + Math.cos(az) * X + Math.sin(az) * Y, now, 0);
     tset(cam.ty, cam.ty.to - Math.sin(az) * X + Math.cos(az) * Y, now, 0);
+    if (whole) keepRoomIn(ins, now, dur, margin, pts);
     sc.wake();
+  }
+  // On a step's view the whole room stays between what the page keeps free at its sides (its rails): it is made smaller
+  // if it is wider than that, and centred there.
+  function keepRoomIn(ins, now, dur, margin, pts) {
+    if (!sc.projectTo || !(ins.l || ins.r)) return;
+    const room = boxPts(X_BP - 24, Y_BACK - 14, -1.4, L.xEnd + 18, Math.max(L.matY1, 112) + 14, Math.max(TZ + 12, 80)), W = sc.w, left = ins.l + 16, right = W - ins.r - 16, free = right - left;
+    const span = () => { const xs = room.map((p) => sc.projectTo(p)[0]); return [Math.min(...xs), Math.max(...xs)]; };
+    const [a, b] = span();
+    if (b - a > free && free > 0 && !keepRoomIn.again) {
+      keepRoomIn.again = true;
+      frameTo(pts, dur, margin, sc.cam.scale.to * (free / (b - a)) * 0.98, ins, true);
+      keepRoomIn.again = false;
+      return;
+    }
+    const shift = (left + right) / 2 - (a + b) / 2;
+    if (Math.abs(shift) < 1) return;
+    const cam = sc.cam, az = cam.az.t, X = -shift / cam.scale.to;
+    tset(cam.tx, cam.tx.to + Math.cos(az) * X, now, 0);
+    tset(cam.ty, cam.ty.to - Math.sin(az) * X, now, 0);
   }
   /** The camera glides, slowly, to the part of the room a stage is about. Nothing else ever moves it. */
   function stage(name, snap) {
@@ -680,7 +701,7 @@ function mount({ HL, S, host, data, on = {} }) {
   function view(snap) {
     const s = STAGES[stageName];
     sc.look({ az: s.az ?? AZ0, el: s.el ?? EL0 }, clock(), snap ? true : { dur: GLIDE });
-    frameTo(boxPts(...s.box()), snap ? 1 : GLIDE, s.margin || 0.82, 5.4);
+    frameTo(boxPts(...s.box()), snap ? 1 : GLIDE, s.margin || 0.82, 5.4, null, true);
   }
   const glideLevel = () => {
     if (!st.drawer) { view(); return; }
@@ -716,21 +737,24 @@ function mount({ HL, S, host, data, on = {} }) {
       const dim = dimmed(m), hot = !!(hovered && hovered.data.main === p);
       const glow = !!(m.role === 'front' && m.drawer && m.drawer.glow);
       const can = !!(dragging && dragging.targets.includes(m.station)), on = can && dragging.over === m.station;
+      // Where each thing stands, while the whole room is in view and nothing is being carried or pointed at.
+      const plain = !m.note && !m.recipe && m.bead === undefined && !(m.role === 'front' && m.drawer && m.drawer.added);
+      const state = plain && !dim && !hot && !dragging && st.cab < 0 ? (data.states || {})[m.station] : null;
       let hi = hot || glow || (m.used && !dim) || (busy && m.station === 'helper' && !!m.card);
       if (m.handle) hi = hot || !!p.dragging;
       if (exam && p === exam.stackL) hi = hot || side === 0;
       if (exam && p === exam.stackR) hi = hot || side === 1;
-      p.setTone('dim', dim && !hot);
+      p.setTone('dim', (dim && !hot) || state === 'wait');
       p.setTone('hi', !!hi);
       if (m.note || m.recipe) p.setTone('pri', !dim);
       else if (m.role === 'front' && m.drawer) p.setTone('pri', (m.drawer.added && !dim && !glow) || (can && !on));
-      else p.setTone('pri', can && !on);
-      let ok = on, warn = false;
+      else p.setTone('pri', (can && !on) || state === 'now');
+      let ok = on || state === 'done', warn = state === 'warn';
       if (m.bead !== undefined && exam) {
         const t = exam.beads[m.bead].t, dl = t.after - t.before, moved = side === 1 && Math.abs(dl) >= 0.5;
         ok = ok || (moved && dl > 0 && !dim); warn = moved && dl < 0 && !dim;
       }
-      p.setTone('ok', ok); p.setTone('warn', warn);
+      p.setTone('ok', ok); p.setTone('warn', warn); p.setTone('err', state === 'err');
     }
   }
 
@@ -1039,7 +1063,7 @@ function mount({ HL, S, host, data, on = {} }) {
     cardGeoms.clear();
     // The room turns only far enough to see the sides of the cabinets, tilts between a low and a high look, and its
     // target stays inside the room; each limit is come to softly.
-    sc = S.scene(host, { w, h, az: 20, el: EL0, scale: 1.2, limits: { az: [-52, 58], el: [16, 60], zoom: [0.6, 4.5], pan: Math.max(140, roomW * 0.5) }, snap: VIEWS, snapWithin: 9, label: `${D.model} and the Training Lab drawn as one room` });
+    sc = S.scene(host, { w, h, az: 20, el: EL0, scale: 1.2, limits: { az: [-52, 58], el: [16, 60], zoom: [0.6, 4.5], pan: Math.max(140, roomW * 0.5) }, snap: VIEWS, snapWithin: 9, snapPan: 40, label: `${D.model} and the Training Lab drawn as one room` });
     hookFrame();
     root = sc.node(null);
     mroot = sc.node(root, { pos: [X_MODEL, 0, 0] });

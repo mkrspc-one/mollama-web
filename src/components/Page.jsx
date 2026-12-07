@@ -678,7 +678,7 @@ export const Page = forwardRef(({
 
             {[['left', left, 'top-left'], ['right', right, 'bottom-right']].filter(([, rail]) => rail?.content || rail?.actions?.length).map(([side, rail, corner]) => (
                 <React.Fragment key={side}>
-                    <aside ref={side === 'left' ? railRef : undefined} className={`page-rail page-rail-${side}`} aria-label={rail.label}>
+                    <aside ref={side === 'left' ? railRef : undefined} className={`page-rail page-rail-${side}${rail.actions ? ' page-rail-buttons' : ''}`} aria-label={rail.label}>
                         {rail.actions ? [rail.actions, rail.actions.find((action) => action.selected && action.children?.length)?.children].filter(Boolean).map((column, depth) => (
                             <ButtonGroup key={depth} size="lg" vertical spaced selectable={false}>
                                 {column.map((action) => (

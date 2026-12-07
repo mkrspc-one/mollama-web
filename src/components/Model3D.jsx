@@ -13,6 +13,8 @@ import FloatingActionButton from './FloatingActionButton';
 import { useTheme } from '../contexts/ThemeContext';
 import './styles/Model3D.css';
 
+const MOUSE_BUTTONS = { LEFT: THREE.MOUSE.PAN, MIDDLE: THREE.MOUSE.ROTATE, RIGHT: THREE.MOUSE.ROTATE };
+
 /**
  * Model3D - Interactive 3D model viewer component
  *
@@ -640,6 +642,7 @@ const Model3D = React.forwardRef(({
                         dpr={[1, 2]}
                         camera={{ position: cameraPosition, fov: cameraFov, near: 0.01, far: 10000 }}
                         onCreated={handleCanvasCreated}
+                        onMouseDown={(event) => { if (event.button === 1) event.preventDefault(); }}
                     >
                         {/* Lighting */}
                         <ambientLight intensity={0.4} />
@@ -658,6 +661,8 @@ const Model3D = React.forwardRef(({
                                 dampingFactor={0.05}
                                 enablePan
                                 enableZoom
+                                // As in the solidline figures: left drag pans (Shift + left turns), the wheel button or right drag turns, the wheel zooms.
+                                mouseButtons={MOUSE_BUTTONS}
                                 maxDistance={10000}
                                 minDistance={0.01}
                             />

@@ -30,16 +30,20 @@
  *   and zooms from 0.15 to 16. S.scene option limits {az:[lo,hi], el:[lo,hi], zoom:[lo,hi], pan} (degrees, zoom factor, world
  *                                    units the target may leave the fitted centre by) narrows any of them for one figure: a turn
  *                                    or a pan slows over the last stretch and comes to rest at the limit, never springing back
- *   S.scene option snap [{az,el,zoom?,target?}, ...] (and snapWithin, degrees, 12): set viewpoints. Once a turn the person let
+ *   S.scene option snapPan (viewBox pixels, 0): while panning, within this of where the figure framed it, the view is
+ *   pulled onto that place, as a turn is pulled onto a set view.
+ *   S.scene option snap [{az,el,zoom?,target?}, ...] (and snapWithin, degrees, 12): set viewpoints. While a turn is under
+ *   way the view is pulled onto one it comes near, and leaves it once the hand has gone on past it. Once a turn the person let
  *                                    go of has run out, the camera glides onto the nearest one if it was left within reach of
  *                                    it, and stays where it was left otherwise. Without snap a figure has plain free orbit.
  *   sc.project([x,y,z]) -> [sx,sy]    sc.ground(x,y,z) -> [wx,wy]    sc.rayPlane(x,y,'y',v) -> [wx,wy,wz]
+ *   sc.projectTo([x,y,z]) -> [sx,sy]  where a point will be once the camera's glide ends
  *   sc.audit() -> {parts, overlaps, floating}          interpenetration and unsupported parts, at the current pose
  *   sc.start() / sc.wake() / sc.destroy()
  * Input
  *   S.input(host, sc, {filter,hover,click,drag,key,home,focus,focused,glide,orbiting,orbited,wheel})   a 3D viewer's controls:
- *                                    drag turns about the target and eases out after release; right drag, shift + drag or two
- *                                    fingers pan; wheel and pinch zoom toward the pointer (wheel:'focus' = only while the host
+ *                                    with a mouse, left drag pans and middle (wheel button) or right drag turns about the target,
+ *                                    easing out after release, shift + left drag turns too; one finger turns and two pan; wheel and pinch zoom toward the pointer (wheel:'focus' = only while the host
  *                                    has focus or ctrl is held, for a figure inside a page that scrolls); a double click glides
  *                                    the target onto the hit under it (focus:false to leave that to the figure) or calls home on
  *                                    empty space; arrows turn and + / - zoom once the host has focus. Pressing on a hit with
@@ -427,6 +431,7 @@ function SolidKit(HL) {
 
     // ---- projection and picking
     sc.project = (p) => [cn.ox + dot(cn.r0, p), cn.oy + dot(cn.r1, p)];
+    sc.projectTo = (p) => { const ct = camTarget(); return [ct.ox + dot(ct.r0, p), ct.oy + dot(ct.r1, p)]; };
     sc.ground = (sx, sy, z = 0) => {
       const X = (sx - cn.ox) / cn.S, Y = ((sy - cn.oy) / cn.S + z * cn.zf) / cn.k;
       return [cn.c * X + cn.s * Y, -cn.s * X + cn.c * Y];
@@ -480,7 +485,7 @@ function SolidKit(HL) {
     /** Glide the angles to az / el (degrees). The third argument is true to jump, or { dur } in ms for a slower glide. */
     sc.look = (a, now, how) => {
       const dur = how && how !== true && how.dur ? how.dur : 620;
-      cam.spin = null;
+      cam.spin = null; cam.hand = null; cam.handPan = null;
       if (a.az !== undefined) { cam.raw.az = clampAz(a.az); cam.az.t = cam.raw.az * PI / 180; pace(cam.az, dur); }
       if (a.el !== undefined) { cam.raw.el = clampEl(a.el); cam.el.t = cam.raw.el * PI / 180; pace(cam.el, dur); }
       if (how === true) { cam.az.x = cam.az.t; cam.el.x = cam.el.t; cam.az.v = cam.el.v = 0; }
@@ -488,16 +493,20 @@ function SolidKit(HL) {
     };
     /** Turn by degrees, at once (a drag): the angles follow the hand, and stop softly at the limits. */
     sc.orbit = (daz, del) => {
-      const az0 = cam.az.x * 180 / PI, el0 = cam.el.x * 180 / PI, elL = (lim && lim.el) || elDeg;
-      cam.raw.az = lim && lim.az ? soft(az0, daz, lim.az[0], lim.az[1], 9) : az0 + daz;
-      cam.raw.el = soft(el0, del, elL[0], elL[1], 7);
+      // The hand's own angle is kept apart from the one drawn, so a set view near it can hold the drawing a while.
+      if (!cam.hand) cam.hand = { az: cam.az.x * 180 / PI, el: cam.el.x * 180 / PI };
+      const elL = (lim && lim.el) || elDeg, hand = cam.hand;
+      hand.az = lim && lim.az ? soft(hand.az, daz, lim.az[0], lim.az[1], 9) : hand.az + daz;
+      hand.el = soft(hand.el, del, elL[0], elL[1], 7);
+      const near = pulled(hand.az, hand.el);
+      cam.raw.az = near.az; cam.raw.el = near.el;
       cam.az.x = cam.az.t = cam.raw.az * PI / 180; cam.el.x = cam.el.t = cam.raw.el * PI / 180;
       cam.az.v = cam.el.v = 0;
       sc.wake();
     };
     /** Let a turn run on after the hand lets go, in degrees a second; it eases out. sc.hold() stops it. */
     sc.fling = (vaz, vel) => { cam.spin = Math.hypot(vaz, vel) > 2 ? [clamp(vaz, -360, 360), clamp(vel, -240, 240)] : null; cam.settle = true; sc.wake(); };
-    sc.hold = () => { cam.spin = null; cam.settle = false; };
+    sc.hold = () => { cam.spin = null; cam.settle = false; cam.hand = null; cam.handPan = null; };
     /** Glide to a set view { az, el, zoom?, target? }: a soft ease, never a jump. */
     sc.view = (v, now, opt = {}) => {
       const dur = opt.dur ?? 1100, zl = (lim && lim.zoom) || [0.15, 16];
@@ -507,7 +516,17 @@ function SolidKit(HL) {
       sc.wake();
     };
     /** With the scene option snap: [views], the camera left near one of them glides onto it; left anywhere else it stays. */
-    const snap = o.snap || null, snapWithin = o.snapWithin ?? 12;
+    const snap = o.snap || null, snapWithin = o.snapWithin ?? 12, snapPan = o.snapPan || 0;
+    // A set view pulls a turn onto it: held exactly in the inner part of its reach, eased toward it in the outer part.
+    const ease = (d, reach) => { const t = clamp((d - reach * 0.35) / (reach * 0.65), 0, 1); return 1 - t * t * (3 - 2 * t); };
+    function pulled(az, el) {
+      if (!snap || !snap.length) return { az, el };
+      let best = null, bd = snapWithin;
+      for (const v of snap) { const d = Math.hypot(v.az - az, v.el - el); if (d < bd) { bd = d; best = v; } }
+      if (!best) return { az, el };
+      const k = ease(bd, snapWithin);
+      return { az: az + (best.az - az) * k, el: el + (best.el - el) * k };
+    }
     sc.snapNear = (now) => {
       if (!snap || !snap.length) return false;
       const az = cam.az.x * 180 / PI, el = cam.el.x * 180 / PI;
@@ -521,8 +540,14 @@ function SolidKit(HL) {
     /** Move the target by a number of viewBox pixels (a pan): the room follows the hand. */
     sc.pan = (dx, dy) => {
       const ct = camTarget(), X = -dx / ct.S, Y = -dy / (ct.S * ct.k), lm = (lim && lim.pan) || 1e9, zone = lm * 0.3;
-      cam.px.x = cam.px.t = soft(cam.px.t, ct.c * X + ct.s * Y, -lm, lm, zone);
-      cam.py.x = cam.py.t = soft(cam.py.t, -ct.s * X + ct.c * Y, -lm, lm, zone);
+      if (!cam.handPan) cam.handPan = { x: cam.px.t, y: cam.py.t };
+      const hand = cam.handPan;
+      hand.x = soft(hand.x, ct.c * X + ct.s * Y, -lm, lm, zone);
+      hand.y = soft(hand.y, -ct.s * X + ct.c * Y, -lm, lm, zone);
+      // Near where the figure framed it (no pan), the view is pulled back onto that place.
+      const reach = snapPan / ct.S, d = Math.hypot(hand.x, hand.y), k = reach > 0 && d < reach ? ease(d, reach) : 0;
+      cam.px.x = cam.px.t = hand.x * (1 - k);
+      cam.py.x = cam.py.t = hand.y * (1 - k);
       cam.px.v = cam.py.v = 0;
       sc.wake();
     };
@@ -906,7 +931,8 @@ function SolidKit(HL) {
   };
 
   // ---------------------------------------------------------------- input
-  // The controls of a 3D viewer: drag turns about the target, right drag (or shift + drag, or two fingers) pans, the wheel
+  // The controls of a 3D viewer: with a mouse, left drag pans and middle or right drag (or shift + left drag) turns about the
+  // target; on a touch screen one finger turns and two pan; the wheel
   // and a pinch zoom toward the pointer, a turn eases out after the hand lets go, a double click glides the target onto
   // what is under it, arrow keys turn and + / - zoom while the stage has focus. Pressing on a hit with `drag` moves that
   // item instead of the camera.
@@ -928,8 +954,11 @@ function SolidKit(HL) {
     const ptrs = new Map();
     let two = null;
     const twoPoint = () => { const a = [...ptrs.values()]; return { d: Math.hypot(a[0][0] - a[1][0], a[0][1] - a[1][1]) || 1, mx: (a[0][0] + a[1][0]) / 2, my: (a[0][1] + a[1][1]) / 2 }; };
+    // The wheel button's own scrolling is kept off the stage, so pressing it turns the view.
+    bag.on(host, 'mousedown', (e) => { if (e.button === 1) e.preventDefault(); });
+    bag.on(host, 'auxclick', (e) => { if (e.button === 1) e.preventDefault(); });
     bag.on(host, 'pointerdown', (e) => {
-      if (e.button === 1 || e.button > 2) return;
+      if (e.button > 2) return;
       sc.hold();
       ptrs.set(e.pointerId, [e.clientX, e.clientY]);
       if (ptrs.size === 2) {
@@ -938,8 +967,9 @@ function SolidKit(HL) {
         two = { ...twoPoint(), z: sc.cam.zoom.t };
         return;
       }
-      const p = pt(e), pan = e.button === 2 || e.shiftKey;
-      down = { x: e.clientX, y: e.clientY, p, pan, hit: pan ? null : sc.pick(p[0], p[1], h.filter), id: e.pointerId, mode: null, lx: e.clientX, ly: e.clientY, lt: performance.now(), v: [0, 0], touch: e.pointerType !== 'mouse' };
+      const p = pt(e), touch = e.pointerType !== 'mouse';
+      const turn = touch ? e.button === 0 && !e.shiftKey : e.button !== 0 || e.shiftKey, left = e.button === 0 && !e.shiftKey;
+      down = { x: e.clientX, y: e.clientY, p, turn, left, hit: left ? sc.pick(p[0], p[1], h.filter) : null, id: e.pointerId, mode: null, lx: e.clientX, ly: e.clientY, lt: performance.now(), v: [0, 0], touch };
       try { host.setPointerCapture(e.pointerId); } catch (err) { /* synthetic pointer */ }
     });
     bag.on(host, 'pointermove', (e) => {
@@ -955,7 +985,7 @@ function SolidKit(HL) {
       if (!down) { if (e.pointerType === 'mouse') { const p = pt(e); setHover(sc.pick(p[0], p[1], h.filter)); } return; }
       const dx = e.clientX - down.x, dy = e.clientY - down.y;
       if (!down.mode && Math.hypot(dx, dy) > (down.touch ? 8 : 4)) {
-        down.mode = down.pan ? 'pan' : down.hit && down.hit.drag ? 'drag' : 'orbit';
+        down.mode = down.hit && down.hit.drag ? 'drag' : down.turn ? 'orbit' : 'pan';
         host.toggleAttribute('data-drag', true);
         if (down.mode === 'drag') { dragging = down.hit; h.drag && h.drag.start(down.hit, down.p); } else setHover(null);
       }
@@ -984,7 +1014,7 @@ function SolidKit(HL) {
       if (d.mode === 'drag') { h.drag && h.drag.end(dragging, pt(e), cancel); dragging = null; }
       else if (d.mode === 'orbit') { if (performance.now() - d.lt < 90) sc.fling(d.v[0], d.v[1]); else sc.fling(0, 0); h.orbited && h.orbited(); }
       else if (d.mode === 'pan') h.orbited && h.orbited();
-      else if (!cancel && !d.pan) {
+      else if (!cancel && d.left) {
         const p = pt(e), hit = sc.pick(p[0], p[1], h.filter);
         h.click && h.click(hit, p, e);
       }

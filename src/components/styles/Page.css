@@ -768,31 +768,58 @@
     transform: translateY(-50%);
     z-index: calc(var(--z-fab, 100000) - 1);
     display: none;
-    width: var(--page-side);
+    /* The rail's own width grows with the screen and has a most; it is centred in the space beside the column. */
+    width: min(var(--page-side), var(--rail-width));
     max-height: 90vh;
     margin: 0;
     padding: 0;
     box-sizing: border-box;
     /* Nothing is clipped, so a button that lifts on hover is never cut off. */
     overflow: visible;
+    /* The space itself lets the page under it be used; only what is in it takes the pointer. */
+    pointer-events: none;
 }
 
-/* One column of buttons sits in the middle of the space; with a section's subsections, the two columns share it. */
-.page-rail-left {
-    left: 0;
+.page-rail > * {
+    pointer-events: auto;
+}
+
+/* A rail stands near the screen's edge, never over the page's column. One column of buttons sits in the middle of the
+   rail; with a section's subsections, the two columns go to its two sides. */
+.page-rail-left,
+.page-rail-buttons {
     flex-direction: row;
-    justify-content: space-around;
+    justify-content: space-between;
     align-items: center;
+    gap: var(--spacing-md);
+}
+
+.page-rail-left {
+    --rail-width: clamp(6rem, 4.5vw, 7.5rem);
+    left: max(var(--spacing-sm), min(2vw, (var(--page-side) - var(--rail-width)) / 2));
+}
+
+.page-rail-left > :only-child,
+.page-rail-buttons > :only-child {
+    margin-inline: auto;
 }
 
 .page-rail-right {
-    right: 0;
+    --rail-width: clamp(10rem, 9vw, 13rem);
+    right: max(var(--spacing-sm), min(2vw, (var(--page-side) - var(--rail-width)) / 2));
+}
+
+.page-rail-right:not(.page-rail-buttons) {
     flex-direction: column;
     align-items: center;
 }
 
-.page-rail-right > * {
-    width: min(13rem, calc(100% - 2 * var(--spacing-md)));
+.page-rail-right.page-rail-buttons {
+    --rail-width: clamp(6rem, 4.5vw, 7.5rem);
+}
+
+.page-rail-right:not(.page-rail-buttons) > * {
+    width: calc(100% - 2 * var(--spacing-md));
 }
 
 @media (min-width: 1440px) {

@@ -22,7 +22,27 @@ import { GuideProvider, ActivityProvider } from './client/ai.client';
 import DashboardPage from './pages/DashboardPage';
 
 // Import Navigation and NotificationDisplay components
-import { Navigation, NotificationDisplay, RouteAccessControl } from '@components/Components';
+import { Navigation, NotificationDisplay, RouteAccessControl, Page, Card, Typography } from '@components/Components';
+
+// Development only: a page with rails of buttons, each with a second column, on both sides, for checking the rails.
+function RailsTestPage() {
+  const [left, setLeft] = React.useState(0);
+  const [right, setRight] = React.useState(0);
+  const [inner, setInner] = React.useState({ left: 0, right: 0 });
+  const icons = ['FiHome', 'FiBox', 'FiCpu', 'FiLayers', 'FiGlobe'];
+  const rail = (side, chosen, choose) => ({
+    label: `${side} rail`,
+    actions: icons.map((icon, at) => ({
+      icon, label: `${side} ${at + 1}`, selected: at === chosen, onClick: () => choose(at),
+      children: at === 3 ? icons.map((sub, place) => ({ icon: sub, label: `${side} 4.${place + 1}`, selected: inner[side] === place, onClick: () => setInner((now) => ({ ...now, [side]: place })) })) : null
+    }))
+  });
+  return (
+    <Page title="Rails test" lead="Choose the fourth button on either side for a second column." left={rail('left', left, setLeft)} right={rail('right', right, setRight)}>
+      <Card padding="md"><Typography size="sm">The page's column, centred on the screen. Its edges should line up with the header above.</Typography></Card>
+    </Page>
+  );
+}
 import AppNotifications from '@components/AppNotifications';
 
 // Main App Router
@@ -31,6 +51,7 @@ function AppRouter() {
     <>
       <OllamaWatcher />
       <Routes>
+        {import.meta.env.DEV && <Route path="/rails-test" element={<RailsTestPage />} />}
         {/* Authentication routes */}
         <Route path="/login" element={
           <RouteAccessControl path="/login">
