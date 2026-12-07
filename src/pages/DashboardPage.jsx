@@ -3,7 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@contexts/AuthContext';
 import { Page, Container, Card, Typography, Button, Badge, Icon, ProgressBar } from '@components/Components';
 import { NotificationsCard } from '@components/AppNotifications';
-import { chatService, deviceService, modelService, useActivity, onReturn } from '../client/ai.client';
+import { arenaService, chatService, deviceService, modelService, useActivity, onReturn } from '../client/ai.client';
 
 const gb = (megabytes) => {
     if (megabytes === null || megabytes === undefined) return 'Unknown';
@@ -78,6 +78,7 @@ const DashboardPage = () => {
     const [running, setRunning] = useState(null);
     const [installed, setInstalled] = useState(null);
     const [chats, setChats] = useState(null);
+    const [arena, setArena] = useState([]);
 
     const load = useCallback(() => {
         deviceService.getSetupStatus().then(setStatus).catch(() => setStatus({ ollama: { available: false }, steps: {} }));
@@ -85,6 +86,22 @@ const DashboardPage = () => {
         modelService.listInstalled().then(setInstalled).catch(() => setInstalled({ models: [], disk: null }));
         chatService.list().then((result) => setChats(result.chats || [])).catch(() => setChats([]));
     }, []);
+    // Arena projects running now, each with how far its run has got.
+    const loadArena = useCallback(() => {
+        arenaService.projects().then((result) => setArena((result.projects || []).filter((entry) => entry.running))).catch(() => setArena([]));
+    }, []);
+    useEffect(() => {
+        loadArena();
+        const stop = onReturn(loadArena);
+        let waiting = null;
+        const soon = () => { waiting ||= setTimeout(() => { waiting = null; loadArena(); }, 2000); };
+        window.addEventListener('mollama-arena-run', soon);
+        return () => {
+            stop();
+            clearTimeout(waiting);
+            window.removeEventListener('mollama-arena-run', soon);
+        };
+    }, [loadArena]);
 
     useEffect(() => {
         load();
@@ -100,7 +117,7 @@ const DashboardPage = () => {
 
     const ollamaUp = status?.ollama?.available;
     const loaded = running || [];
-    const busy = activity.replies.length + activity.downloads.length;
+    const busy = activity.replies.length + activity.downloads.length + arena.length;
     const today = new Date().toLocaleDateString(undefined, { weekday: 'long', month: 'long', day: 'numeric' });
 
     return (
@@ -141,7 +158,21 @@ const DashboardPage = () => {
                 <Heading title="Running now">
                     {busy > 0 && <Badge size="xs" color="primary">{busy}</Badge>}
                 </Heading>
-                {busy === 0 && <Line icon="FiMoon" title="Nothing is running" note="Replies being written and downloads show here, each with a way to stop it." />}
+                {busy === 0 && <Line icon="FiMoon" title="Nothing is running" note="Replies being written, Arena runs and downloads show here." />}
+                {arena.map((entry) => (
+                    <Line
+                        key={entry.id}
+                        icon="FiGitMerge"
+                        title={entry.name}
+                        note={[`Arena run${entry.run ? ` ${entry.run.number}` : ''}`, entry.running === 'stopping' ? 'stopping' : entry.running === 'answering' ? 'writing the final answer' : null, entry.run ? `${entry.run.done} of ${entry.run.of} steps done` : null, entry.run?.working?.length ? `now: ${entry.run.working.join(', ')}` : null].filter(Boolean).join(' · ')}
+                        onClick={() => navigate(`/arena?project=${entry.id}`)}
+                    >
+                        <Button size="xs" variant="ghost" title="Open this project" aria-label={`Open ${entry.name}`} onClick={(event) => { event.stopPropagation(); navigate(`/arena?project=${entry.id}`); }}>
+                            <Icon name="FiArrowRight" />Open
+                        </Button>
+                        {entry.run && entry.running === 'running' && <Button size="xs" color="error" onClick={(event) => { event.stopPropagation(); arenaService.stop(entry.run.id).then(loadArena).catch(() => {}); }}>Stop</Button>}
+                    </Line>
+                ))}
                 {activity.replies.map((reply) => (
                     <Line key={reply.chatId} icon="FiEdit3" title={reply.title} note={`${reply.model} is replying${reply.waiting ? `, ${reply.waiting} more waiting` : ''}`} onClick={() => navigate(reply.path || `/chat/${reply.chatId}`)}>
                         <Button size="xs" variant="ghost" title="Open this chat" aria-label={`Open ${reply.title}`} onClick={(event) => { event.stopPropagation(); navigate(reply.path || `/chat/${reply.chatId}`); }}>

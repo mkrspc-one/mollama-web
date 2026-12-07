@@ -40,7 +40,8 @@ const ROLES = [
 const CONNECTOR_FIELDS = [
     { key: 'sendback', label: 'Send back at most', type: 'select', empty: '2 (usual)', options: ['0', '1', '2', '3', '4', '5'].map((value) => ({ value, label: value === '0' ? 'Never' : value === '1' ? 'Once' : `${value} times` })) },
     { key: 'review', label: 'Review link', type: 'switch' },
-    { key: 'passes', label: 'What passes', type: 'select', empty: 'The full result', options: [{ value: 'summary', label: 'A summary' }] }
+    { key: 'passes', label: 'What passes', type: 'select', empty: 'The full result', options: [{ value: 'summary', label: 'A summary' }] },
+    { key: 'stronger', label: 'Sent back: try a stronger model', type: 'switch' }
 ];
 const PERMISSIONS = [['read', 'Read my files'], ['save', 'Save to my files'], ['act', 'Act in connected tools']];
 const LANGUAGES = [{ value: 'python', label: 'Python' }, { value: 'node', label: 'JavaScript (Node)' }, { value: 'bash', label: 'Bash' }];
@@ -53,8 +54,14 @@ const makes = (acts) => acts === 'worker' || acts === 'program';
 const GROUP_FIELDS = (devices) => [
     { key: 'most', label: 'Models at once', type: 'select', empty: 'No limit', options: Array.from({ length: 20 }, (_, index) => ({ value: String(index + 1), label: String(index + 1) })) },
     { key: 'computer', label: 'Every step runs on', type: 'select', empty: "Each step's own", options: devices.map((device) => ({ value: device.id, label: device.name })) },
-    { key: 'minutes', label: 'Time limit (minutes)', type: 'select', empty: 'No limit', options: [5, 10, 15, 30, 60, 120, 240].map((value) => ({ value: String(value), label: String(value) })) }
+    { key: 'minutes', label: 'Time limit (minutes)', type: 'select', empty: 'No limit', options: [5, 10, 15, 30, 60, 120, 240].map((value) => ({ value: String(value), label: String(value) })) },
+    { key: 'memory', label: 'Memory cap', type: 'select', empty: 'No cap', options: [2, 4, 6, 8, 12, 16, 24, 32, 48].map((value) => ({ value: String(value), label: `${value} GB` })) },
+    { key: 'cloud', label: 'Cloud', type: 'select', empty: 'As each step says', options: [{ value: 'yes', label: 'Allowed, paid from credit' }, { value: 'no', label: 'Never' }] },
+    { key: 'tokens', label: 'Token budget', type: 'select', empty: 'No limit', options: [10000, 50000, 100000, 500000, 1000000].map((value) => ({ value: String(value), label: value.toLocaleString() })) },
+    { key: 'credit', label: 'Credit budget', type: 'select', empty: 'No limit', options: ['0.50', '1', '2', '5', '10', '20'].map((value) => ({ value, label: `$${value}` })) }
 ];
+const REVIEW_USUAL = 'The usual reviewer';
+const JURY_NONE = 'No jury';
 const roleOf = (value) => ROLES.find((role) => role.value === value) || null;
 // The master model designs the workflow with the person, by Mollama's own Arena Master skill (choosing a model, skills and
 // tools for each step from the person's own) and Dex's Initiative Kickoff (the outcome, what success looks like, first steps).
@@ -91,6 +98,10 @@ const readSteps = (text) => {
             code: details.code || '',
             offline: details.offline || '',
             wait: details.wait || '',
+            review: details.review || '',
+            stronger: details.stronger || '',
+            jury: details.jury || '',
+            selfcheck: details.selfcheck || '',
             after: edges.filter((edge) => edge.target === entry.id).map((edge) => edge.source),
             group: entry.parentId || ''
         };
@@ -251,6 +262,7 @@ const StepPicker = ({ values, set, pickers }) => {
 // =============================================================================
 // THE PLAN CHECKER
 // =============================================================================
+const NONSENSE = 'Most of this plan cannot run. If the master model drew it, a larger master model usually plans better: choose one with more parameters and ask it to plan again.';
 const checkPlan = (steps, pickers) => {
     const problems = {};
     const add = (id, text) => { (problems[id] = problems[id] || []).push(text); };
@@ -271,6 +283,9 @@ const checkPlan = (steps, pickers) => {
         if (step.acts !== 'checkpoint' && step.acts !== 'program' && model && !usesTools(model) && step.tools.length > 0) add(step.id, `${model.displayName || model.name} cannot use tools.`);
         if (step.skills.length > MAX_SKILLS) add(step.id, `At most ${MAX_SKILLS} skills a step.`);
         if (step.acts === 'reviewer' && !step.after.some((id) => makes(steps.find((other) => other.id === id)?.acts))) add(step.id, 'A reviewer needs a worker step connected into it.');
+        // A model never judges its own work unless the plan says self-check.
+        const reviewed = steps.filter((other) => makes(other.acts) && other !== step && (step.acts === 'manager' ? other.group && other.group === step.group : step.after.includes(other.id)));
+        if (['reviewer', 'manager'].includes(step.acts) && step.model && step.selfcheck !== 'true' && reviewed.some((other) => other.model === step.model)) add(step.id, 'It would review work its own model made. Choose another model for it, or switch on self-check if that is what you want.');
         if (step.after.includes(step.id)) add(step.id, 'This step waits on itself.');
     }
     if (!steps.some((step) => makes(step.acts))) problems.plan = ['Add a step that does the work.'];
@@ -290,6 +305,9 @@ const checkPlan = (steps, pickers) => {
     };
     steps.forEach((step) => visit(step.id, []));
     for (const id of Object.keys(problems)) problems[id] = [...new Set(problems[id])];
+    // A plan most of whose steps cannot run is usually a small master's drawing.
+    const broken = steps.filter((step) => problems[step.id]).length;
+    if (steps.length >= 2 && broken >= Math.max(2, Math.ceil(steps.length / 2))) problems.plan = [...(problems.plan || []), NONSENSE];
     return problems;
 };
 
@@ -389,7 +407,7 @@ const arenaBlock = ({ pickers, plan, problems, steps, changes, locked, scores = 
         for (const model of models) lines.push(`  - model="${model.name}" ${model.displayName && model.displayName !== model.name ? `(${model.displayName}) ` : ''}${abilitiesOf(model)}`);
     }
     if (scores.table) lines.push('', scores.table);
-    lines.push('', `ROLES: ${ROLES.map((role) => `${role.value} (${role.acts})`).join(', ')}. A checkpoint needs no model. A program step (role="program") needs no model either: it runs code in a sandbox with no network (language="python", "node" or "bash", code="THE PROGRAM" up to ${MAX_CODE} characters, minutes="N"; with no code it runs the code the step before it wrote), reads what it was handed from files in input/, and what it prints is its result. Step settings: each="lines", permissions="read,save,act", timeout and otherwise (checkpoint), offline="move" (another computer with the same model), "model" (another of the person's models), "cloud" (the closest Cloud model, paid from credit; only when the person asks) or "wait", with wait="MINUTES", for a step whose computer may go offline. Group settings: most, computer, minutes.`);
+    lines.push('', `ROLES: ${ROLES.map((role) => `${role.value} (${role.acts})`).join(', ')}. A checkpoint needs no model. A program step (role="program") needs no model either: it runs code in a sandbox with no network (language="python", "node" or "bash", code="THE PROGRAM" up to ${MAX_CODE} characters, minutes="N"; with no code it runs the code the step before it wrote), reads what it was handed from files in input/, and what it prints is its result. Step settings: each="lines", permissions="read,save,act", timeout and otherwise (checkpoint), offline="move" (another computer with the same model), "model" (another of the person's models), "cloud" (the closest Cloud model, paid from credit; only when the person asks) or "wait", with wait="MINUTES", for a step whose computer may go offline. Review settings: review="self" (a worker checks its own result against its task) or "none"; stronger="true" (work sent back moves to a larger model); jury="2" or "3" on a reviewer or manager (more models of other families, by majority); a reviewer never judges its own model's work unless selfcheck="true". Group settings: most, computer, minutes, memory (GB the group's models may hold at once), cloud ("yes" lets its steps use Cloud, paid from credit; "no" never), tokens and credit (dollars) as budgets.`);
     lines.push(`ROLE SKILLS (ids): ${ROLES.filter((role) => role.skills.length).map((role) => `${role.value}: ${pickers.skillsFor(role.value).join(', ') || 'none here'}`).join('; ')}. Use find_skill for others; a skill may be written by id or name.`);
     lines.push(`CONNECTED TOOLS: ${pickers.tools.length ? pickers.tools.map((tool) => `${tool.id} (${tool.name}${tool.ready ? '' : ', not ready'})`).join(', ') : 'none'}. Web search, reading a page, the calculator and the date are always on for a model that can use tools.`);
     lines.push('A step may carry files: files="PATH,PATH" in its details lists FilesystemOne paths (the person sets them in the settings of the step). Documents attached to a message are for you to read; a step only has the files its files attribute lists.');
@@ -433,6 +451,7 @@ const planChanges = (before, after, pickers) => {
         if (old.each !== step.each) out.push(`${step.each ? 'made' : 'stopped making'} "${step.name}" run once for each line`);
         if (old.timeout !== step.timeout || old.otherwise !== step.otherwise) out.push(`changed the waiting time or the fallback of the checkpoint "${step.name}"`);
         if (old.code !== step.code || old.language !== step.language) out.push(`changed the program of "${step.name}"`);
+        if (old.review !== step.review || old.stronger !== step.stronger || old.jury !== step.jury || old.selfcheck !== step.selfcheck) out.push(`changed how "${step.name}" is reviewed (${[step.review === 'self' ? 'checks itself' : step.review === 'none' ? 'no review' : '', step.stronger === 'true' && 'a stronger model when sent back', step.jury && `a jury of ${step.jury}`, step.selfcheck === 'true' && 'self-check allowed'].filter(Boolean).join(', ') || 'the usual review'})`);
         if (old.offline !== step.offline || old.wait !== step.wait) out.push(`set what "${step.name}" does when its computer goes offline to ${{ move: 'move to another computer', model: 'move to another of their models', cloud: 'move to Cloud', wait: 'wait for it' }[step.offline] || 'fail'}`);
     }
     for (const [id, step] of was) if (!now.has(id)) out.push(`deleted the step "${step.name}"`);
@@ -527,7 +546,8 @@ const fromText = (run, runs) => {
     return `Again from step ${step?.name || run.from?.at} of run ${run.from?.number ?? earlier?.number ?? ''}`.trim();
 };
 
-// What Start shows first: the estimate, and an optional time limit for the run.
+const gbOf = (megabytes) => `${(megabytes / 1024).toFixed(megabytes >= 10240 ? 0 : 1)} GB`;
+// What Start shows first: the estimate (time, memory, credit, warnings), and optional limits for the run.
 let firstProject = null;
 const sentBackOf = (step) => (step.log || []).filter((entry) => entry.kind === 'review').length;
 const StartPanel = ({ projectId, task, prepare, onStart }) => {
@@ -535,6 +555,8 @@ const StartPanel = ({ projectId, task, prepare, onStart }) => {
     const [estimate, setEstimate] = useState(null);
     const [failed, setFailed] = useState(false);
     const [minutes, setMinutes] = useState('');
+    const [tokens, setTokens] = useState('');
+    const [credit, setCredit] = useState('');
     const [fast, setFast] = useState(false);
     useEffect(() => {
         let current = true;
@@ -559,15 +581,22 @@ const StartPanel = ({ projectId, task, prepare, onStart }) => {
                 <Container key={entry.device} layout="flex-column" gap="none" padding="none" width="100%">
                     <Typography size="xxs" weight="medium">{entry.name}</Typography>
                     <Typography size="xxs" color="muted">{[].concat(entry.models || []).join(', ') || 'No model'} · {entry.loads} {entry.loads === 1 ? 'load' : 'loads'} · about {Math.round(entry.seconds)} s</Typography>
+                    {entry.peakMb > 0 && <Typography size="xxs" color={entry.fits === false ? 'warning' : 'muted'}>{`Memory at most ${gbOf(fast ? entry.fastPeakMb : entry.peakMb)}${entry.memoryMb ? ` of ${gbOf(entry.memoryMb)}` : ''}${fast ? ', every model at once' : ', one model at a time'}`}</Typography>}
                 </Container>
             ))}
+            {(estimate?.warnings || []).map((text) => <Typography key={text} as="p" size="xxs" color="warning" margin="none">{text}</Typography>)}
+            {estimate?.credit && <Typography size="xxs" color="muted">{`Cloud: about $${(estimate.credit.cents / 100).toFixed(2)} of credit, a guess from earlier runs.`}</Typography>}
             {estimate?.reviewSeconds > 0 && <Typography size="xxs" color="muted">Review: about {Math.round(estimate.reviewSeconds)} s</Typography>}
             {guessed && <Typography as="p" size="xxs" color="warning" margin="none">This is a guess: there are no earlier runs of this plan on these computers to go by.</Typography>}
             <Input size="xs" multiline rows={3} width="100%" label="The task for this run" placeholder="What the steps should work on" value={input} onChange={(event) => setInput(event.target.value.slice(0, 4000))} />
             <Input size="xs" type="number" min={1} width="100%" label="Time limit (minutes)" placeholder="No limit" value={minutes} onChange={(event) => setMinutes(event.target.value)} />
+            <Container layout="flex" gap="sm" padding="none" width="100%" wrap={false}>
+                <Input size="xs" type="number" min={100} width="100%" label="Token budget" placeholder="No limit" value={tokens} onChange={(event) => setTokens(event.target.value)} />
+                <Input size="xs" type="number" min={0.01} step={0.01} width="100%" label="Credit budget ($)" placeholder="No limit" value={credit} onChange={(event) => setCredit(event.target.value)} />
+            </Container>
             <Switch size="xs" label="Fast: steps run side by side when memory allows" checked={fast} onChange={(event) => setFast(event.target.checked)} />
             <Typography as="p" size="xxs" color="muted" margin="none">{fast ? 'A step starts beside another on the same computer when its model is already loaded or fits in the memory left.' : 'Gentle (usual): one model at a time on each computer.'}</Typography>
-            <Button size="xs" color="primary" onClick={() => onStart({ ...(input.trim() ? { task: input.trim() } : {}), ...(Number(minutes) > 0 ? { minutes: Math.round(Number(minutes)) } : {}), ...(fast ? { mode: 'fast' } : {}) })}><Icon name="FiPlay" size="xs" />Start</Button>
+            <Button size="xs" color="primary" onClick={() => onStart({ ...(input.trim() ? { task: input.trim() } : {}), ...(Number(minutes) > 0 ? { minutes: Math.round(Number(minutes)) } : {}), ...(Number(tokens) >= 100 ? { tokens: Math.round(Number(tokens)) } : {}), ...(Number(credit) > 0 ? { credit: Math.max(1, Math.round(Number(credit) * 100)) } : {}), ...(fast ? { mode: 'fast' } : {}) })}><Icon name="FiPlay" size="xs" />Start</Button>
         </Container>
     );
 };
@@ -635,10 +664,14 @@ const StepExtras = ({ ran, pickers }) => {
     const receipts = ran.receipts || [];
     const replays = ran.replays || [];
     const made = ran.made || [];
-    if (!given.length && !sources.length && !ran.web && !receipts.length && !replays.length && !made.length) return null;
+    const jurors = ran.jurors || [];
+    const moved = ran.moved || [];
+    if (!given.length && !sources.length && !ran.web && !receipts.length && !replays.length && !made.length && !jurors.length && !moved.length) return null;
     return (
         <Card layout="flex-column" padding="sm" gap="xs" borderStrength="soft" width="100%">
             {ran.web && <Badge size="xxs" color="warning">Drew on the web: facts unchecked</Badge>}
+            {jurors.length > 0 && <Typography size="xxs" color="muted">{`Jury: ${jurors.map((one) => one.model).join(', ')}, by majority`}</Typography>}
+            {moved.map((one) => <Typography key={`${one.from}${one.at}`} size="xxs" color="muted">{`Sent back, then moved from ${one.from} to ${one.to}`}</Typography>)}
             {made.length > 0 && (
                 <Container layout="flex-column" gap="none" padding="none" width="100%">
                     <Typography size="xxs" weight="semibold">Files it made</Typography>
@@ -906,8 +939,11 @@ const Trace = ({ run }) => {
     return (
         <Container layout="flex-column" gap="xs" padding="none" width="100%">
             <Button size="xxs" flat align="start" onClick={() => setOpen((now) => !now)}>
-                <Icon name={open ? 'FiChevronDown' : 'FiChevronRight'} size="xs" />{raw.turns ?? entries.length} turns · {Math.round(seconds)} s · {raw.swaps ?? raw.modelSwaps ?? entries.filter((entry) => entry.model).filter((entry, at, turns) => at > 0 && entry.model !== turns[at - 1].model).length} model swaps
+                <Icon name={open ? 'FiChevronDown' : 'FiChevronRight'} size="xs" />{raw.turns ?? entries.filter((entry) => !entry.ahead).length} turns · {Math.round(seconds)} s · {raw.swaps ?? raw.modelSwaps ?? entries.filter((entry) => entry.model && !entry.ahead).filter((entry, at, turns) => at > 0 && entry.model !== turns[at - 1].model).length} model swaps
             </Button>
+            {run.spent && (run.spent.tokens > 0 || run.budget?.tokens || run.budget?.credit) && (
+                <Typography size="xxs" color="muted">{[`${run.spent.tokens.toLocaleString()} tokens${run.budget?.tokens ? ` of ${run.budget.tokens.toLocaleString()}` : ''}`, (run.spent.credit > 0 || run.budget?.credit) && `$${(run.spent.credit / 100).toFixed(2)} of credit${run.budget?.credit ? ` of $${(run.budget.credit / 100).toFixed(2)}` : ''}`].filter(Boolean).join(' · ')}</Typography>
+            )}
             {open && (
                 <Container layout="flex-column" gap="none" padding="none" width="100%" maxHeight="30vh" overflow="auto">
                     {entries.length === 0 && <Typography size="xxs" color="muted">No entries.</Typography>}
@@ -1067,6 +1103,8 @@ const ArenaPage = () => {
     const toArrange = useRef(null);
     const notify = useRef(notifyError);
     notify.current = notifyError;
+    const say = useRef({ info, warning });
+    say.current = { info, warning };
     const projectRef = useRef(null);
     const saved = useRef({ id: null, values: {} });
     const dirty = useRef(new Set());
@@ -1084,7 +1122,12 @@ const ArenaPage = () => {
         if (keys.length === 0) return;
         keys.forEach((key) => { saved.current.values[key] = JSON.stringify(body[key]); });
         try {
-            await arenaService.update(entry.id, body);
+            const answer = await arenaService.update(entry.id, body);
+            const edit = answer?.edit;
+            if (edit?.refused) say.current.warning(`Your edit did not reach the running run: ${edit.refused} It is kept for the next run.`);
+            else if (edit && (edit.took.length || edit.later.length)) {
+                say.current.info([edit.took.length && `Your edit reached the run: ${edit.took.join(', ')}.`, edit.later.length && `${edit.later.join(', ')} had started, so ${edit.later.length === 1 ? 'it finishes' : 'they finish'} as before; the edit applies from the next run.`].filter(Boolean).join(' '));
+            }
         } catch (error) {
             keys.forEach((key) => { delete saved.current.values[key]; dirty.current.add(key); });
             notify.current(describeError(error, 'The project could not be saved.'));
@@ -1282,14 +1325,15 @@ const ArenaPage = () => {
         return out;
     }, [showRun, run]);
 
+    // While a run is going the plan can still be edited: steps that have not started take the edit (the server says which).
     const onCanvas = useCallback((text) => {
-        if (!project || project.phase !== 'planning') return;
+        if (!project || (project.phase !== 'planning' && !running)) return;
         const plain = unshown(text);
         if (plain !== project.plan) {
             update(project.id, { plan: plain });
             setServerProblems((now) => (Object.keys(now).length ? {} : now));
         }
-    }, [project, update]);
+    }, [project, update, running]);
     const shownPlan = useMemo(() => (project?.plan ? unshown(project.plan) : project?.plan), [project?.plan]);
 
     const toolOptions = useMemo(() => pickers.tools.map((tool) => ({ value: tool.id, label: tool.ready ? tool.name : `${tool.name} · not ready` })), [pickers.tools]);
@@ -1356,6 +1400,15 @@ const ArenaPage = () => {
             },
             ...(['move', 'model', 'cloud'].includes(details.offline) ? [{ key: 'wait', label: 'Nowhere to move', type: 'select', inNode: false, empty: WAIT_NONE, options: [{ value: WAIT_NONE, label: WAIT_NONE }, ...WAITS.map((one) => ({ ...one, label: `Wait ${one.label}` }))] }] : []),
             ...(details.offline === 'wait' ? [{ key: 'wait', label: 'Wait at most', type: 'select', inNode: false, empty: WAIT_USUAL, options: [{ value: WAIT_USUAL, label: '10 minutes (usual)' }, ...WAITS.filter((one) => one.value !== '10')] }] : []),
+            // Who checks a worker's result, and whether a send-back moves it to a larger model; a reviewer may sit as a jury.
+            ...(actsOf(details.role) === 'worker' ? [
+                { key: 'review', label: 'Reviewed by', type: 'select', inNode: false, empty: REVIEW_USUAL, options: [{ value: REVIEW_USUAL, label: REVIEW_USUAL }, { value: 'self', label: 'Its own model, against its task' }, { value: 'none', label: 'Nobody' }] },
+                { key: 'stronger', label: 'Sent back: try a stronger model', type: 'switch', inNode: false }
+            ] : []),
+            ...(['reviewer', 'manager'].includes(actsOf(details.role)) ? [
+                { key: 'jury', label: 'Jury', type: 'select', inNode: false, empty: JURY_NONE, options: [{ value: JURY_NONE, label: JURY_NONE }, { value: '2', label: '2 models, by majority' }, { value: '3', label: '3 models, by majority' }] },
+                { key: 'selfcheck', label: "Self-check: may review its own model's work", type: 'switch', inNode: false }
+            ] : []),
             {
                 key: 'model',
                 label: 'Model and files',
@@ -1816,7 +1869,7 @@ ${ask}` }, {
 
     if (!project) return null;
 
-    const firstProblems = steps.filter((step) => problems[step.id]).map((step) => `${step.name}: ${problems[step.id][0]}`).join(' ');
+    const firstProblems = [...(problems.plan || []), ...steps.filter((step) => problems[step.id]).map((step) => `${step.name}: ${problems[step.id][0]}`)].join(' ');
     const status = running ? RUN_LOOK[run.status] : project.phase === 'finished' ? { label: 'Finished', color: 'success' } : planning ? null : RUN_LOOK[run?.status];
     const genie = (width, content) => ({ trigger: 'click', width, padding: 'sm', content });
 
@@ -1829,8 +1882,8 @@ ${ask}` }, {
                     stepLooks={looks}
                     connectorLooks={connectorLooks}
                     onContentChange={onCanvas}
-                    readOnly={!planning}
-                    toolbar={planning ? true : 'view'}
+                    readOnly={!planning && !running}
+                    toolbar={planning || running ? true : 'view'}
                     height="100dvh"
                     minHeight="100dvh"
                     fitViewOptions={{ padding: 0.25, maxZoom: 1 }}
