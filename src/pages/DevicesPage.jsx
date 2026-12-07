@@ -328,7 +328,7 @@ const useHairline = () => {
 
 // Where each kind of computer stands, around its own x: [left, right, back, front, height]. Its links attach to its
 // sides and its top, and the box is its hit area.
-const FOOT = { laptop: [-17, 17, -12, 12, 24], tablet: [-15, 15, -13, 10, 22], allinone: [-21, 21, -6.2, 13, 36], mini: [-21, 32, -6.2, 14, 33], desktop: [-19, 37, -12, 13, 33], server: [-24, 24, -12, 12, 21] };
+const FOOT = { laptop: [-17, 17, -12, 12, 24], tablet: [-15, 15, -13, 10, 22], allinone: [-21, 21, -6.2, 13, 36], mini: [-21, 32, -6.2, 14, 33], desktop: [-19, 37, -12, 13, 33], server: [-24, 24, -12, 12, 21], card: [-21, 21, -4, 4, 15] };
 const footOf = (form) => FOOT[form] || FOOT.laptop;
 const anchorsOf = (form, x, y, z0) => {
     const [x0, x1, y0, y1, h] = footOf(form);
@@ -340,8 +340,8 @@ const anchorsOf = (form, x, y, z0) => {
         corners: [x0, x1].flatMap((cx) => [y0, y1].flatMap((cy) => [[x + cx, y + cy, 0], [x + cx, y + cy, z0 + h]]))
     };
 };
-const REASON_SHORT = { offline: 'Offline', paused: 'Paused', update: 'Needs an update', public: 'Public network', nonetwork: 'No network', alone: 'Not joined', rented: 'Rented' };
-const FORM_NAMES = { laptop: 'Laptop', tablet: 'Tablet', allinone: 'All-in-one', mini: 'Small desktop', desktop: 'Desktop', server: 'Rented computer' };
+const REASON_SHORT = { offline: 'Offline', paused: 'Paused', update: 'Needs an update', public: 'Public network', nonetwork: 'No network', alone: 'Not joined', rented: 'Rented', cards: 'Rented, pooled' };
+const FORM_NAMES = { laptop: 'Laptop', tablet: 'Tablet', allinone: 'All-in-one', mini: 'Small desktop', desktop: 'Desktop', server: 'Rented computer', card: 'Graphics card' };
 
 // Where a warning sits: its computer, its cable or its line to a router, as the server's scene names it.
 const issueKey = (on) => (on.computer ? on.computer : on.cable ? [...on.cable].sort().join('|') : on.line.join('|'));
@@ -428,6 +428,19 @@ const drawComputer = (HL, P, front, g, form, x, y, z0) => {
             for (const bay of [-20, -14, -8]) face(bay, bay + 5, 12, a + 2.5, b - 2.5);
             for (const vent of [6, 9, 12, 15, 18]) line([[vent, 12, a + 3], [vent, 12, b - 3]]);
             line([[-2, 12, a + 5], [-0.6, 12, a + 5]], 'sil nf');
+        }
+        return;
+    }
+    // One graphics card of a rented machine, standing on its edge: its board, its bracket and two fans on its face.
+    if (form === 'card') {
+        box(-21, -2, 19, 2, 0, 14, 1, 0.5);
+        box(19, -3, 21, 3, 0, 15, 0.4, 0.2);
+        line([[-17, 2, 0.6], [11, 2, 0.6]], 'sil nf');
+        for (const cx of [-10, 6]) {
+            const ring = [];
+            for (let a = 0; a <= 360; a += 30) ring.push([cx + Math.cos(HL.rad(a)) * 5, 2, 7.4 + Math.sin(HL.rad(a)) * 5]);
+            line(ring);
+            line([[cx - 3.5, 2, 7.4], [cx + 3.5, 2, 7.4]]);
         }
         return;
     }
@@ -552,6 +565,13 @@ const PoolDrawing = ({ HL, pools, onPick, onWarn, picked }) => {
         // Direct cables, with the plugs their computers have: Thunderbolt when both ends are, else network plugs.
         for (const cable of cables) {
             const [a, b] = [spots.get(cable.a), spots.get(cable.b)];
+            // The cards of one rented machine: a bridge from top to top, the machine's own link, with no plugs.
+            if (cable.plug === 'machine') {
+                const points = Array.from({ length: 9 }, (unused, k) => a.top.map((value, at) => value + (b.top[at] - value) * (k / 8)));
+                addLink(points, 'sil nf', [cable.a, cable.b], air, cable.state);
+                anchors.set([cable.a, cable.b].sort().join('|'), points[4]);
+                continue;
+            }
             const points = cablePoints(edgeToward(a.foot, b.middle), edgeToward(b.foot, a.middle), 6);
             const bolt = cable.plug === 'thunderbolt';
             addLink(points, 'sil nf', [cable.a, cable.b], floor, cable.state);
@@ -592,7 +612,7 @@ const PoolDrawing = ({ HL, pools, onPick, onWarn, picked }) => {
             // Coloured by its part as soon as it is chosen, its outline in one colour and its inner lines and details in a
             // second for depth: primary in the primary colour and its accent, secondary in text colour (bold) and muted
             // text, and a computer not pooled or offline in muted text and the border colour.
-            const tone = one.reason || !one.online ? 'pool-dim' : one.role === 'main' ? 'pool-main' : one.role === 'lend' ? 'pool-lend' : 'pool-dim';
+            const tone = one.machine && one.online ? 'pool-lend' : one.reason || !one.online ? 'pool-dim' : one.role === 'main' ? 'pool-main' : one.role === 'lend' ? 'pool-lend' : 'pool-dim';
             const g = HL.mk('g', { class: `pool-pc ${tone}`.trim() }, machines);
             if (one.role === 'main') {
                 const [ring, inner] = HL.rings(spot.foot[0] - 4, spot.foot[2] - 4, spot.foot[1] + 4, spot.foot[3] + 4, 2.4, 1.2);
@@ -741,7 +761,9 @@ const ComputerCard = ({ one, main, issues, onPart }) => {
     const status = poolStatus(one, Boolean(main));
     const part = POOL_PARTS.find((entry) => entry.role === one.role) || POOL_PARTS[2];
     const unused = (one.cards || []).filter((card) => !card.usable);
-    const facts = [FORM_NAMES[one.form], one.gpuMemoryMb ? `${formatGb(one.gpuMemoryMb)} graphics` : null, `${formatGb(one.memoryMb)} memory`].filter(Boolean).join(' · ');
+    const facts = one.together
+        ? [FORM_NAMES[one.form], `${formatGb(one.gpuMemoryMb)} graphics`, `${formatGb(one.together.gpuMemoryMb)} together`].join(' · ')
+        : [FORM_NAMES[one.form], one.gpuMemoryMb ? `${formatGb(one.gpuMemoryMb)} graphics` : null, `${formatGb(one.memoryMb)} memory`].filter(Boolean).join(' · ');
     const row = (icon, tone, text) => (
         <Container key={text} layout="flex" align="baseline" gap="xs" padding="none" width="100%" wrap={false}>
             <Icon name={icon} size="xs" color={tone} />
@@ -767,7 +789,7 @@ const ComputerCard = ({ one, main, issues, onPart }) => {
                     <Icon name="FiHelpCircle" />Why can't it be reached?
                 </Button>
             )}
-            {['alone', 'rented'].includes(one.reason) && row('FiInfo', 'primary', one.message)}
+            {['alone', 'rented', 'cards'].includes(one.reason) && row('FiInfo', 'primary', one.message)}
             {!one.reason && (
                 <Container layout="flex-column" gap="xs" padding="none" width="100%">
                     <ButtonGroup size="sm" justify="start" selectable={false}>
@@ -1049,8 +1071,10 @@ const RENT_ORDER = {
 };
 const RENT_FIELDS = {
     card: { label: 'Card' },
+    cards: { label: 'Cards', component: Typography, props: { size: 'xs' }, transform: (value) => ({ children: value > 1 ? `${value}, one machine` : '1' }) },
     // Kept as numbers so the table sorts them as numbers, and written out only for display.
-    memory: { label: 'Graphics memory', component: Typography, props: { size: 'xs' }, transform: (value) => ({ children: value ? formatGb(value) : 'Not stated' }) },
+    memory: { label: 'Graphics memory, all cards', component: Typography, props: { size: 'xs' }, transform: (value) => ({ children: value ? formatGb(value) : 'Not stated' }) },
+    disk: { label: 'Disk', component: Typography, props: { size: 'xs' }, transform: (value) => ({ children: value ? formatGb(value) : 'Not stated' }) },
     price: { label: 'Price an hour', component: Typography, props: { size: 'xs' }, transform: (value) => ({ children: formatMoney(value) }) },
     now: { label: 'Now', component: Badge, props: { size: 'xs' }, transform: (value) => ({ color: value === 'Free now' ? 'success' : 'default', children: value }) },
     source: { label: 'Supplied by (admins and owners only)' }
@@ -1072,7 +1096,9 @@ const RentView = ({ offer, problem, open = 0, onRented, onShowComputers }) => {
     const rows = shown.map((card) => ({
         id: card.flavor,
         card: `${card.name}${card.spot ? ' (spot)' : ''}`,
+        cards: card.count || 1,
         memory: card.memoryMb || 0,
+        disk: (card.diskGb || 0) * 1024,
         price: card.price,
         now: card.free ? 'Free now' : card.why || 'Out of stock right now',
         ...(card.source ? { source: card.source } : {}),
@@ -1174,10 +1200,11 @@ const RentCard = ({ offer, onRented, start = null, open = 0 }) => {
             </Typography>
             <Select size="sm" label="Card" value={flavor} onChange={setFlavor} width="100%"
                 options={[
-                    ...offer.cards.map((one) => ({ value: one.flavor, label: `${one.name} · ${one.memoryMb ? `${formatGb(one.memoryMb)} graphics memory · ` : ''}${formatMoney(one.price)} an hour${one.spot ? ' · spot: can be taken back at any time' : ''}` })),
+                    ...offer.cards.map((one) => ({ value: one.flavor, label: `${one.name} · ${one.memoryMb ? `${formatGb(one.memoryMb)} graphics memory${one.count > 1 ? ' together' : ''} · ` : ''}${formatMoney(one.price)} an hour${one.spot ? ' · spot: can be taken back at any time' : ''}` })),
                     ...(offer.unavailable || []).map((one) => ({ value: one.flavor, label: `${one.name} · ${formatMoney(one.price)} an hour · ${one.why}`, disabled: true }))
                 ]} />
             {card?.spot && <Typography as="p" size="xxs" color="warning">A spot machine costs less, but it can be taken back at any moment. The rental then ends and you pay only for the minutes used.</Typography>}
+            {card?.count > 1 && <Typography as="p" size="xxs" color="muted">{`${card.count} cards in one machine, ${formatGb(card.memoryMb)} of graphics memory together: Ollama spreads a model over them by itself, so it runs models no single card could hold. It shows as a pool of its cards.`}</Typography>}
             {open >= 2 && !problem && <Typography as="p" size="xxs" color="warning">{`This is your ${open === 2 ? 'third' : 'fourth'} rented computer running at once. Each one is charged by the minute.`}</Typography>}
             <Container layout="grid" columns="2" gap="sm" padding="none" width="100%">
                 <Select size="sm" label="For at most" value={hours} onChange={(value) => setHours(String(value))} width="100%"
@@ -1255,7 +1282,8 @@ const RENTAL_STATES = { starting: 'Starting', running: 'Rented', ending: 'Ending
 const rentalNote = (rental) => {
     if (rental.state === 'starting') return ' Rented by the hour. It is starting, which takes a few minutes; nothing is charged if it never becomes ready.';
     if (rental.state === 'ending') return ` Its rental has ended because ${rental.why}. It leaves this list once the machine is confirmed deleted.`;
-    return ' Rented by the hour. Ending it deletes the machine and everything on it.';
+    const together = rental.card?.count > 1 ? ` Its ${rental.card.count} cards share one machine, and Ollama spreads a model over them by itself, so it is shown as a pool under Pooling.` : '';
+    return ` Rented by the hour. Ending it deletes the machine and everything on it.${together}`;
 };
 
 const DeviceCard = ({ device, canManage, onChanged, onRemove, onPause, here, onSetUp, rental = null, onEndRental, onExtended }) => {
