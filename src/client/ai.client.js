@@ -282,7 +282,13 @@ export const trainingService = {
     plan: (run) => api.post('/trainings/plan', run),
     start: (run) => api.post('/trainings', run),
     stop: (id) => api.post(`/trainings/${id}/stop`, {}),
-    remove: (id) => api.delete(`/trainings/${id}`)
+    remove: (id) => api.delete(`/trainings/${id}`),
+    // The person's own Hugging Face key, for a model its makers let in only after agreeing to their terms. Never sent back.
+    // Two models trained on one computer from the same original, merged into one there.
+    merge: (pair) => api.post('/trainings/merge', pair),
+    hubKey: () => api.get('/trainings/hub-key'),
+    saveHubKey: (key) => api.put('/trainings/hub-key', { key }),
+    removeHubKey: () => api.delete('/trainings/hub-key')
 };
 
 // The Training Lab: a project from materials to a trained model. The helper model writes its lessons on the server.
@@ -298,8 +304,13 @@ export const labService = {
     stopWriting: (id) => api.post(`/lab/${id}/write/stop`, {}),
     editLesson: (id, lesson, card) => api.put(`/lab/${id}/lessons/${lesson}`, card),
     removeLesson: (id, lesson) => api.delete(`/lab/${id}/lessons/${lesson}`),
-    train: (id) => api.post(`/lab/${id}/train`, {}),
+    // grow: new layers that learn instead of an adapter (the blank drawer).
+    train: (id, grow = 0) => api.post(`/lab/${id}/train`, grow ? { grow } : {}),
     exam: (id) => api.post(`/lab/${id}/exam`, {}),
+    // Your voice: which of two replies, in an order not said, sounds like the person.
+    pick: (id, at, pick) => api.post(`/lab/${id}/exam/pick`, { at, pick }),
+    // What a helper's own licence says about training another model on its answers.
+    helperTerms: (device, model) => api.get('/lab/helper-terms', { params: { device, model } }),
     decide: (id, keep) => api.post(`/lab/${id}/result`, { keep })
 };
 

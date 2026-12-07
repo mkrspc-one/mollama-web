@@ -1,6 +1,7 @@
 import React, { Fragment, useCallback, useEffect, useMemo, useRef, useState } from 'react';
 import { Page, Container, Card, Typography, Button, ButtonGroup, Badge, Icon, Input, Switch, Divider, ProgressBar, CircularProgress, Pagination, Data, Select, Genie } from '@components/Components';
 import { useNavigate } from 'react-router-dom';
+import { formatMoney } from '../client/billing.client';
 import { useNotification } from '@contexts/NotificationContext';
 import { loadHairline } from './DevicesPage';
 import { ModelPicker } from './ChatPage';
@@ -299,7 +300,7 @@ const LAB_STAGES = [
 ];
 const LAB_LABELS = {
     book: 'Your book', helper: 'Helper model', recipe: 'Exercise', tray: 'Lesson cards', model: 'The model', layer: 'One layer', words: 'Index box', guess: 'Out-tray',
-    mat: 'Working space', exam: 'Exam desk', blank: 'Add a layer · not yet', scratch: 'From scratch · not yet', attention: 'Attention', ffn: 'Feed-forward', notes: 'Note sheet', drawer: 'This layer'
+    mat: 'Working space', exam: 'Exam desk', blank: 'Add a layer', scratch: 'From scratch · not yet', attention: 'Attention', ffn: 'Feed-forward', notes: 'Note sheet', drawer: 'This layer'
 };
 const LAB_SHOWN = {
     materials: ['book', 'helper', 'recipe', 'tray', 'model', 'scratch'], lessons: ['book', 'helper', 'recipe', 'tray'], train: ['tray', 'model', 'layer', 'words', 'guess', 'mat', 'blank'],
@@ -341,6 +342,8 @@ const LAB_STYLE = `
 [data-lab="drop"][data-over]{background:var(--success-color)}
 [data-lab-hint]{pointer-events:none}
 @media (max-width:760px){[data-lab="label"]{font-size:10px;padding:2px 5px}}`;
+// Why a downloaded model cannot be trained on a computer, in a few words for its line in the list.
+const LAB_CANNOT = { card: 'graphics card too small', memory: 'not enough memory', place: 'not enough disk space', terms: 'needs your Hugging Face key', kind: 'not a chat model', origin: 'its original was not found', other: 'see why below' };
 const labCount = (n) => (n >= 1e9 ? `${(n / 1e9).toFixed(1)} B` : n >= 1e6 ? `${(n / 1e6).toFixed(n >= 1e7 ? 0 : 1)} M` : n >= 1e4 ? `${Math.round(n / 1e3)} K` : Math.round(n).toLocaleString());
 const labShape = (rows, cols) => `${rows.toLocaleString()} × ${cols.toLocaleString()}`;
 const labBytes = (n) => (n >= 1048576 ? `${(n / 1048576).toFixed(1)} MB` : n >= 1024 ? `${Math.round(n / 1024)} KB` : `${n} bytes`);
@@ -376,8 +379,8 @@ const labSay = (p, { adapter, lab, book, helper, tests, exercise, side }) => {
         case 'tray': return { title: 'Lesson cards', simplified: true, lines: [lab?.lessons.length ? `${lab.teach} to learn from, ${lab.held} kept for the exam.` : 'None written yet. Each card is one question and its answer, written by the helper.', 'A card in the stack stands for several. Its mark is its exercise.'] };
         case 'exam': return { title: 'Exam desk', lines: [tests.length ? `Showing ${side} training. Drag the handle to compare.` : 'The same questions, before and after training.'] };
         case 'bead': return p.test ? { title: p.test.name, lines: [`${p.test.before}% before, ${p.test.after}% after.`, p.test.about] } : { title: 'Exam desk', lines: [] };
-        case 'blank': return { title: 'A blank drawer', soon: 'Adding a layer is not built.', lines: [] };
-        case 'scratch': return { title: 'Blueprint', soon: 'A model from nothing is out of reach on one computer.', lines: [] };
+        case 'blank': return { title: 'A blank drawer', lines: ['New layers that learn instead of an adapter. Click to choose how many.'] };
+        case 'scratch': return { title: 'Blueprint', soon: 'A model from nothing has to learn the language itself before any subject: that takes far more text than a book and weeks on many graphics cards. Teach one of your models your book instead.', lines: [] };
         default: return { title: '', lines: [] };
     }
 };
@@ -583,7 +586,20 @@ const LabScene = ({ data, stage, level, first, labels, drops, panel, hint, calls
 };
 
 // One lesson card, as the person reads it; its pencil opens the two fields to change it.
-const LabLesson = ({ lesson, locked, onSave, onRemove }) => {
+// What the chosen helper's own licence says about training another model on its answers, read from the licence itself.
+const LabHelperTerms = ({ device, model }) => {
+    const [terms, setTerms] = useState(null);
+    useEffect(() => {
+        setTerms(null);
+        if (!device || !model) return undefined;
+        let current = true;
+        labService.helperTerms(device, model).then((found) => { if (current) setTerms(found.terms); }).catch(() => {});
+        return () => { current = false; };
+    }, [device, model]);
+    if (!terms) return null;
+    return <Typography as="p" size="xxs" color={terms.state === 'banned' ? 'error' : terms.state === 'free' ? 'muted' : 'warning'}>{terms.line}</Typography>;
+};
+const LabLesson = ({ lesson, locked, check, onSave, onRemove }) => {
     const [card, setCard] = useState({ question: lesson.question, answer: lesson.answer });
     const changed = card.question.trim() !== lesson.question || card.answer.trim() !== lesson.answer;
     return (
@@ -591,10 +607,13 @@ const LabLesson = ({ lesson, locked, onSave, onRemove }) => {
             <Container layout="flex-column" gap="none" padding="none" flexFill minWidth="0">
                 <Typography as="p" size="xxs" weight="semibold">{lesson.question}</Typography>
                 <Typography as="p" size="xxs" color="muted">{lesson.answer}</Typography>
-                {(lesson.held || lesson.edited) && (
+                {(lesson.held || lesson.edited || (check && !lesson.held)) && (
                     <Container layout="flex" gap="xs" padding="none">
                         {lesson.held && <Badge size="xxs" color="tertiary" title="Not trained on. Asked in the exam instead.">Kept for the exam</Badge>}
                         {lesson.edited && <Badge size="xxs">Changed by you</Badge>}
+                        {check && !lesson.held && (lesson.checked
+                            ? <Badge size="xxs" color="success" title="You read it and passed it.">Passed</Badge>
+                            : <Button size="xxs" flat disabled={locked} title="Read it first: the model learns exactly what it says." onClick={() => onSave(lesson, { checked: true })}><Icon name="FiCheck" size="xs" />Pass</Button>)}
                     </Container>
                 )}
             </Container>
@@ -638,6 +657,9 @@ const LabTab = ({ device, onSteps }) => {
     const [helperDevice, setHelperDevice] = useState(null);
     const [form, setForm] = useState({ model: '', name: '', kind: 'facts', helper: '', book: { name: '', bytes: 0, text: '', chars: 0, whole: 0, passages: 0 } });
     const [exercise, setExercise] = useState('subject');
+    const [whyNot, setWhyNot] = useState(false);
+    const [modelsRead, setModelsRead] = useState(0);
+    const [grow, setGrow] = useState(0);
     const [more, setMore] = useState(false);
     const [stage, setStage] = useState('materials');
     const [pick, setPick] = useState(null);
@@ -668,7 +690,7 @@ const LabTab = ({ device, onSteps }) => {
         if (!pc) { setModels({ computer: { ready: false, reason: 'Training runs on one of your own computers, through the desktop app. None is linked.' }, models: [] }); return; }
         setModels(null);
         trainingService.models(pc.id, form.kind).then(setModels).catch(() => setModels({ computer: { ready: false, reason: `${pc.name} did not answer.` }, models: [] }));
-    }, [pc?.id, pc?.name, form.kind]);
+    }, [pc?.id, pc?.name, form.kind, modelsRead]);
     useEffect(() => {
         let gone = false;
         deviceService.listPickable().then((result) => {
@@ -742,10 +764,13 @@ const LabTab = ({ device, onSteps }) => {
     const locked = Boolean(working) || busy;
     const level = pick?.kind === 'drawer' || pick?.kind === 'folder' || pick?.kind === 'file';
     const job = lab?.training || null;
-    // An exercise teaches facts or habits; a model set to learn the other kind learns it badly (2026-12-05 validation).
+    // An exercise teaches facts or habits, and the run is set by it: until a project exists the model learns what the
+    // chosen exercise teaches. A project's kind is fixed, so an exercise of the other kind is warned of (it learns badly,
+    // 2026-12-05 validation).
+    useEffect(() => { if (!lab && exerciseNow?.kind && exerciseNow.kind !== form.kind) setForm((now) => ({ ...now, kind: exerciseNow.kind })); }, [lab, exerciseNow?.kind, form.kind]);
     const kindNow = lab?.kind || form.kind;
     const canTrain = Boolean(lab) && lab.teach >= least && (!job || ['failed', 'stopped'].includes(job.status) || lab.result === 'thrown');
-    const kindClash = exerciseNow?.kind && exerciseNow.kind !== kindNow ? `"${exerciseNow.name}" teaches ${exerciseNow.kind}, but this model is set to learn ${kindNow}, which teaches it badly.${lab ? ' Start a new project to change that.' : ' Click the model to change it.'}` : null;
+    const kindClash = lab && exerciseNow?.kind && exerciseNow.kind !== kindNow ? `"${exerciseNow.name}" teaches ${exerciseNow.kind}, but this project's model learns ${kindNow}, which teaches it badly. Start a new project for ${exerciseNow.kind}.` : null;
     // Why the helper cannot write the chosen exercise right now, if it cannot.
     const cannotWrite = locked ? 'Wait for what is running to end.' : missing || (!exerciseNow || exerciseNow.soon ? 'Choose an exercise.' : exerciseNow.needs === 'book' && !hasBook ? 'This exercise is written from your book. Give one first: click the book.' : null);
 
@@ -783,7 +808,7 @@ const LabTab = ({ device, onSteps }) => {
         setStage('lessons');
     }, 'The helper could not start.');
     const train = () => act(async () => {
-        setLab((await labService.train(lab.id)).lab);
+        setLab((await labService.train(lab.id, grow)).lab);
         setStage('train');
     }, 'Training could not start.');
     const examine = () => act(async () => { setLab((await labService.exam(lab.id)).lab); setSide('before'); figure.current?.flip(0); }, 'The exam could not start.');
@@ -935,13 +960,14 @@ const LabTab = ({ device, onSteps }) => {
                                 />
                             );
                         })()}
+                        <LabHelperTerms device={(helperValue || '').split('|')[0] || lab?.helper?.device} model={(helperValue || '').split('|')[1] || lab?.helper?.model} />
                     </Container>
                     <Container layout="flex-column" gap="xs" padding="none" width="100%">
                         <Typography size="xxs" weight="semibold">What to teach</Typography>
                         <ButtonGroup size="xs" selectable={false} wrap justify="start">
                             {exercises.filter((one) => !one.soon).map((one) => (
                                 <Button key={one.id} size="xs" selected={one.id === exerciseNow?.id} disabled={locked} title={one.teaches} onClick={() => pickExercise(one)}>
-                                    {one.name}{lab?.counts?.[one.id] ? <Badge size="xxs" color="success">{lab.counts[one.id]}</Badge> : null}
+                                    {one.name}{one.kind && <Badge size="xxs" color={one.kind === 'facts' ? 'info' : 'secondary'}>{one.kind === 'facts' ? 'Facts' : 'Habits'}</Badge>}{lab?.counts?.[one.id] ? <Badge size="xxs" color="success">{lab.counts[one.id]}</Badge> : null}
                                 </Button>
                             ))}
                         </ButtonGroup>
@@ -980,13 +1006,22 @@ const LabTab = ({ device, onSteps }) => {
                     {!writing && lab.teach >= least && !canTrain && note('Read them and change what is wrong. Training again is done by carrying the cards onto the model.')}
                     <Container layout="flex-column" gap="sm" padding="none" width="100%">
                         {lab.lessons.map((lesson) => (
-                            <LabLesson key={lesson.id} lesson={lesson} locked={locked}
+                            <LabLesson key={lesson.id} lesson={lesson} locked={locked} check={Boolean(exercises.find((one) => one.id === lesson.from)?.check)}
                                 onSave={(one, card) => act(async () => setLab((await labService.editLesson(lab.id, one.id, card)).lab), 'The card could not be changed.')}
                                 onRemove={(one) => act(async () => setLab((await labService.removeLesson(lab.id, one.id)).lab), 'The card could not be removed.')} />
                         ))}
                     </Container>
                 </>
             ) : note('Choose an exercise at the helper and have it write.');
+            case 'blank': return (
+                <>
+                    {note('Instead of an adapter, new layers can be put into the model: copies of its own layers that start silent, so it answers as before, and only they learn.')}
+                    <ButtonGroup size="xs" selectable={false} justify="start">
+                        {[[0, 'No new layer'], [1, 'One'], [2, 'Two']].map(([count, label]) => <Button key={count} size="xs" selected={grow === count} disabled={locked} onClick={() => setGrow(count)}>{label}</Button>)}
+                    </ButtonGroup>
+                    {note('Measured here on Qwen2.5 0.5B with two new layers: it learned its lessons in 79 seconds but took about 6.4 GB of the graphics card, and it forgot one thing it knew. A model much larger than 0.5B does not fit an 8 GB card this way. The next training uses this choice.', grow ? 'warning' : 'muted')}
+                </>
+            );
             case 'cabinet': return lab ? (
                 <>
                     {job && <Container layout="flex" align="center" gap="xs" padding="none"><Badge size="xxs" color={jobColor}>{jobLabel}</Badge>{lab.result === 'kept' && <Badge size="xxs" color="success">Kept</Badge>}</Container>}
@@ -1022,15 +1057,29 @@ const LabTab = ({ device, onSteps }) => {
                 <>
                     {models && !models.computer?.ready && note(models.computer?.reason || 'This computer cannot train.', 'warning')}
                     {computers.length > 1 && <Select size="sm" label="Computer that trains" width="100%" value={computer || ''} options={computers.map((one) => ({ value: one.id, label: one.ready ? one.name : `${one.name} · cannot train` }))} onChange={(value) => { setComputer(String(value)); setForm((now) => ({ ...now, model: '' })); }} />}
-                    <Select size="sm" label="Model to train" width="100%" placeholder={models ? 'Choose a model' : 'Reading the models…'} value={form.model} options={ready.map((one) => ({ value: one.name, label: `${one.name} · ${labCount(one.parameters)}` }))}
-                        onChange={(value) => setForm((now) => ({ ...now, model: String(value), name: now.name || `my-${String(value).replace(/[^a-z0-9]+/gi, '-').toLowerCase().replace(/^-+|-+$/g, '').slice(0, 30)}` }))}
-                        helpText={models && models.models.length > ready.length ? `${models.models.length - ready.length} more on this computer cannot be trained here. The Train section says why.` : ''} />
+                    {(() => {
+                        // Every model on the computer is listed: those that cannot be trained here are shown with why, so a person
+                        // set on one can see what to change.
+                        const all = models?.models || [];
+                        const cannot = all.filter((one) => one.state !== 'ready');
+                        return (
+                            <>
+                                <Select size="sm" label="Model to train" width="100%" placeholder={models ? 'Choose a model' : 'Reading the models…'} value={form.model}
+                                    options={[...ready, ...cannot].map((one) => ({ value: one.name, label: one.state === 'ready' ? `${one.name} · ${labCount(one.parameters || 0)}` : `${one.name} · cannot: ${LAB_CANNOT[one.state] || LAB_CANNOT.other}`, disabled: one.state !== 'ready' }))}
+                                    onChange={(value) => setForm((now) => ({ ...now, model: String(value), name: now.name || `my-${String(value).replace(/[^a-z0-9]+/gi, '-').toLowerCase().replace(/^-+|-+$/g, '').slice(0, 30)}` }))}
+                                    helpText={`${ready.length} of ${all.length} on this computer can be trained here. The model learns ${form.kind === 'facts' ? 'facts' : 'habits'}, as the chosen exercise teaches.`} />
+                                {cannot.length > 0 && (
+                                    <Button size="xs" variant="ghost" onClick={() => setWhyNot((now) => !now)}><Icon name={whyNot ? 'FiChevronUp' : 'FiChevronDown'} size="xs" />{`Why ${cannot.length} cannot be trained here`}</Button>
+                                )}
+                                {whyNot && cannot.map((one) => (
+                                    <Typography key={one.name} size="xxs" color="muted"><strong>{one.name}</strong>: {one.reason || LAB_CANNOT[one.state] || 'It cannot be trained here.'}</Typography>
+                                ))}
+                                {whyNot && cannot.some((one) => one.state === 'terms') && <HubKeyCard sources={cannot.filter((one) => one.state === 'terms').map((one) => one.source || one.name)} onSaved={() => setModelsRead((now) => now + 1)} />}
+                            </>
+                        );
+                    })()}
                     <Input size="sm" label="Name of the new model" value={form.name} onChange={set('name')} />
-                    <ButtonGroup size="xs" selectable={false} justify="start">
-                        <Button size="xs" selected={form.kind === 'facts'} title="Things to know. Learns far more, and may cost a little of what it knew." onClick={() => set('kind')('facts')}>Facts</Button>
-                        <Button size="xs" selected={form.kind === 'habits'} title="How to behave and what shape to answer in. What it knew stays whole." onClick={() => set('kind')('habits')}>Habits</Button>
-                    </ButtonGroup>
-                    <LabNotYet text="Training on a Mac or on a rented graphics card, and merging two trained models, are not built." />
+                    <LabNotYet text="Training on a Mac is not built: there is no Mac here to try it on, so the desktop app trains on Windows and Linux with an NVIDIA card. Training on a rented graphics card is not built: the trained model, several GB, has to come back to your computer. Merging two trained models is in the Train section." />
                 </>
             );
             case 'exam': case 'bead': return lab ? (
@@ -1055,6 +1104,23 @@ const LabTab = ({ device, onSteps }) => {
                         );
                     })}
                     {p.kind === 'exam' && tests.length > 0 && note(`Each test is small: one answer moves its mark by ${Math.max(...tests.map((test) => Math.round(100 / Math.max(1, test.of))))} points or less, and two sittings can differ by that much, so a change that size may be chance. The original usually runs at 4 bits here and the trained model at 8.`)}
+                    {p.kind === 'exam' && lab.exam.blind?.pairs?.length > 0 && (
+                        <Container layout="flex-column" gap="xs" padding="none" width="100%">
+                            <Typography size="xxs" weight="semibold">Your voice, blind</Typography>
+                            {note(lab.exam.blind.chose !== undefined ? `You picked the trained model's reply ${lab.exam.blind.chose} of ${lab.exam.blind.of} times.` : 'Two replies to each question, one from the model as it was and one as it became, in an order that is not said. Pick the one that sounds like you.')}
+                            {lab.exam.blind.pairs.map((pair, at) => (
+                                <Container key={pair.question} layout="flex-column" gap="xs" padding="none" width="100%">
+                                    <Typography as="p" size="xxs" weight="semibold">{pair.question}</Typography>
+                                    {['first', 'second'].map((which) => (
+                                        <Container key={which} layout="flex" align="start" gap="xs" padding="none" width="100%" wrap={false}>
+                                            <Container padding="none" flexFill minWidth="0"><Typography as="p" size="xxs" color={pair.after && pair.after === which ? 'success' : 'muted'}>{pair[which]}</Typography></Container>
+                                            <Button size="xxs" flat selected={pair.pick === which} disabled={locked || pair.after !== undefined} onClick={() => act(async () => setLab((await labService.pick(lab.id, at, which)).lab), 'The pick could not be saved.')}>{pair.pick === which ? 'Picked' : 'Sounds like me'}</Button>
+                                        </Container>
+                                    ))}
+                                </Container>
+                            ))}
+                        </Container>
+                    )}
                     {p.kind === 'exam' && lab.exam.status === 'done' && stage === 'exam' && <Button size="xs" color="primary" onClick={() => setStage('result')}>To the result<Icon name="FiArrowRight" size="xs" /></Button>}
                 </>
             ) : note('The model sits its exam once it is trained.');
@@ -1286,6 +1352,59 @@ const TRAIN_VERDICTS = {
     ready: ['Can be trained here', 'success'], card: ['Needs a larger graphics card', 'warning'], memory: ['Needs more memory', 'warning'], place: ['This computer is not ready', 'warning'],
     terms: ['Its makers ask for a sign-up first', 'default'], kind: ['Not supported yet', 'default'], origin: ['Original not found', 'default'], other: ['Cannot be trained', 'default']
 };
+// A gated model (Meta's Llama, Google's Gemma 3) is downloaded with the person's own Hugging Face key, after they
+// agreed to its makers' terms on its page there. The key is kept sealed on the server and never shown again.
+export const HubKeyCard = ({ sources = [], onSaved }) => {
+    const { success, error: notifyError } = useNotification();
+    const [held, setHeld] = useState(undefined);
+    const [key, setKey] = useState('');
+    const [busy, setBusy] = useState(false);
+    useEffect(() => { trainingService.hubKey().then((found) => setHeld(found.key)).catch(() => setHeld(null)); }, []);
+    const save = async () => {
+        setBusy(true);
+        try {
+            setHeld((await trainingService.saveHubKey(key.trim())).key);
+            setKey('');
+            success('Your Hugging Face key is saved.');
+            onSaved?.();
+        } catch (error) {
+            notifyError(describeError(error, 'The key could not be saved.'));
+        } finally {
+            setBusy(false);
+        }
+    };
+    const remove = async () => {
+        setBusy(true);
+        try {
+            setHeld((await trainingService.removeHubKey()).key);
+            onSaved?.();
+        } catch (error) {
+            notifyError(describeError(error, 'The key could not be removed.'));
+        } finally {
+            setBusy(false);
+        }
+    };
+    if (held === undefined) return null;
+    return (
+        <Card layout="flex-column" gap="xs" padding="md" width="100%" wrap={false}>
+            <Typography as="h3" size="sm" weight="semibold">Models whose makers ask you to agree first</Typography>
+            <Typography as="p" size="xs" color="muted">
+                {`${sources.length ? sources.join(', ') : 'Some models'} can be downloaded only by a Hugging Face account that agreed to the makers' terms. Mollama cannot agree for you: open the model's page on Hugging Face, sign in and agree there (some makers take a while to let you in). Then make a key with read access under Settings, Access Tokens, and give it here.`}
+            </Typography>
+            {held ? (
+                <Container layout="flex" align="center" justify="between" gap="sm" padding="none" width="100%">
+                    <Typography size="xs">{`A key of ${held.account || 'your account'} is kept sealed and used only to download these models for training.`}</Typography>
+                    <Button size="xs" flat disabled={busy} onClick={remove}>Remove it</Button>
+                </Container>
+            ) : (
+                <Container layout="flex" align="end" gap="sm" padding="none" width="100%" wrap={false}>
+                    <Input size="sm" type="password" label="Your Hugging Face key" placeholder="hf_…" value={key} onChange={(value) => setKey(value?.target ? value.target.value : value)} width="100%" autoComplete="off" />
+                    <Button size="sm" color="primary" disabled={busy || !/^hf_w{20,}$/.test(key.trim())} onClick={save}>Save</Button>
+                </Container>
+            )}
+        </Card>
+    );
+};
 const TRAIN_EXAMPLE = 'What should you do when you are not sure of an answer?\nSay that I am not sure, and ask one question that would settle it.\n\nHow long should your answers be?\nAs short as they can be while still answering fully.';
 const spanOf = (seconds) => (seconds >= 90 ? `${Math.round(seconds / 60)} min` : `${seconds} s`);
 const TRAIN_HELD = { '4bit': '4 bits', '8bit': '8 bits', none: 'full precision' };
@@ -1335,6 +1454,51 @@ const TrainSetting = ({ one, value, mine, fitted, locked, onChange, onReset }) =
                 {mine && !locked && <Button size="xs" variant="ghost" onClick={onReset}>Back to the usual</Button>}
             </Container>
         </Container>
+    );
+};
+// Two models trained on this computer from the same original, merged into one there. Only runs whose adapter the
+// computer kept can be merged; the rest are listed with why not.
+const TrainMerge = ({ runs, deviceId, onStarted }) => {
+    const { success, error: notifyError } = useNotification();
+    const [pair, setPair] = useState({ first: '', second: '', name: '' });
+    const [busy, setBusy] = useState(false);
+    const done = runs.filter((run) => run.status === 'done' && run.device === deviceId && !run.merged);
+    const mergeable = done.filter((run) => run.adapter);
+    const first = mergeable.find((run) => run.id === pair.first);
+    const partners = mergeable.filter((run) => run.id !== pair.first && (!first || run.base === first.base));
+    if (done.length < 2) return null;
+    const start = async () => {
+        setBusy(true);
+        try {
+            await trainingService.merge(pair);
+            success(`${pair.name} is being merged on this computer.`);
+            setPair({ first: '', second: '', name: '' });
+            onStarted?.();
+        } catch (error) {
+            notifyError(describeError(error, 'The merge could not start.'));
+        } finally {
+            setBusy(false);
+        }
+    };
+    return (
+        <Card layout="flex-column" gap="sm" padding="md" width="100%" wrap={false}>
+            <Typography as="h3" size="sm" weight="semibold">Merge two trained models</Typography>
+            <Typography as="p" size="xs" color="muted">Two models trained here from the same original become one that has learned both. In a test here, the merged model gave the facts of one training word for word and kept the other's habit only loosely, so try it in a chat before keeping it.</Typography>
+            {mergeable.length < 2 ? (
+                <Typography as="p" size="xs" color="muted">{`${done.length - mergeable.length} of your finished trainings were made before this computer kept what each training learned. Train again with the desktop app's latest version to merge them.`}</Typography>
+            ) : (
+                <>
+                    <Container layout="flex" gap="sm" padding="none" width="100%">
+                        <Select size="sm" label="First" width="200px" value={pair.first} options={mergeable.map((run) => ({ value: run.id, label: `${run.name} · ${run.kind}` }))} onChange={(value) => setPair((now) => ({ ...now, first: String(value), second: '' }))} />
+                        <Select size="sm" label="Second" width="200px" value={pair.second} disabled={!first} options={partners.map((run) => ({ value: run.id, label: `${run.name} · ${run.kind}` }))} onChange={(value) => setPair((now) => ({ ...now, second: String(value) }))} helpText={first && partners.length === 0 ? `No other training here started from ${first.base}.` : ''} />
+                        <Input size="sm" label="Name of the merged model" width="200px" value={pair.name} onChange={(value) => setPair((now) => ({ ...now, name: (value?.target ? value.target.value : value).toLowerCase() }))} />
+                    </Container>
+                    <Container layout="flex" justify="end" padding="none" width="100%">
+                        <Button size="sm" color="primary" disabled={busy || !pair.first || !pair.second || !/^[a-z0-9][a-z0-9-]{1,38}$/.test(pair.name)} onClick={start}>Merge</Button>
+                    </Container>
+                </>
+            )}
+        </Card>
     );
 };
 export const TrainTab = ({ device }) => {
@@ -1525,11 +1689,13 @@ export const TrainTab = ({ device }) => {
                                     {gb(model.sizeMb)} on this computer{model.parameters ? ` · ${(model.parameters / 1e9).toFixed(1)}B parameters` : ''}{model.source ? ` · trained from its makers' original, ${model.source}` : ''}{model.state === 'ready' && model.needs ? ` (${gb(model.needs.downloadMb)} more to download)` : ''}
                                 </Typography>
                                 {model.reason && <Typography as="p" size="xs">{model.reason}</Typography>}
-                                {model.state === 'card' && <Typography as="p" size="xs" color="muted">A rented graphics card with about {gb(model.cardMb)} would train it. Renting one for a run is coming to Mollama.</Typography>}
+                                {model.part === 'text' && <Typography as="p" size="xs" color="muted">It also takes pictures or sound. Training teaches its text part, and the model it makes reads text only.</Typography>}
+                                {model.state === 'card' && <Typography as="p" size="xs" color="muted">{model.rent ? `A rented ${model.rent.name} (${gb(model.rent.memoryMb)}, ${formatMoney(model.rent.price)} an hour) would train it.` : `A graphics card with about ${gb(model.cardMb)} would train it.`} Training on a rented card is not built yet: the trained model, several GB, has to be brought back to this computer, and that part is not done. Until then, train a smaller model here{model.habitsFit ? ', or teach this one habits, which fits' : ''}.</Typography>}
                             </Card>
                         );
                     })}
 
+                    {(listed.models.some((one) => one.state === 'terms') || fit?.lacks === 'terms') && <HubKeyCard sources={[...new Set([...listed.models.filter((one) => one.state === 'terms').map((one) => one.source || one.name), ...(fit?.lacks === 'terms' && fit.base ? [fit.base.source] : [])])]} onSaved={() => { loadModels(); setOther((now) => `${now}`); }} />}
                     <Card layout="flex-column" gap="sm" padding="lg" width="100%" wrap={false}>
                         <Typography as="h3" size="sm" weight="semibold">Bring another model</Typography>
                         <Typography as="p" size="xs" color="muted">Any chat model published on Hugging Face in its makers' original form can be trained. Open its page there, copy its name (its maker, a slash and its name) or the page's address, and paste it here. It is downloaded to {device.name} when training starts.</Typography>
@@ -1545,6 +1711,7 @@ export const TrainTab = ({ device }) => {
             )}
 
             {runs.trainings.length > 0 && <SectionTitle title="Your trainings" count={runs.trainings.length} />}
+            <TrainMerge runs={runs.trainings} deviceId={device.id} onStarted={loadRuns} />
             {runs.trainings.map((job) => {
                 const [label, color] = TRAIN_STATUS[job.status] || [job.status, 'default'];
                 const running = TRAIN_LIVE.includes(job.status);

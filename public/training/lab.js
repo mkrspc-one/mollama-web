@@ -640,7 +640,9 @@ function mount({ HL, S, host, data, on = {} }) {
   const GLIDE = 2600, EL0 = 30;
   // Set viewpoints, every one a three-quarter view (35.26 degrees up at 45 is true isometric), never a flat front or side,
   // and a higher look down into an open drawer. A turn left near one glides onto it.
-  const ISO = 35.26, VIEWS = [{ az: 30, el: 30 }, { az: 45, el: ISO }, { az: -30, el: 30 }, { az: -45, el: ISO }, { az: 30, el: 48 }], DOWN = VIEWS[4];
+  // Three set views a turn is pulled onto (the steps' three-quarter view from either side and true isometric); anywhere
+  // else the room stays where it is left. DOWN is the look into an open drawer, glided to, never snapped to.
+  const ISO = 35.26, VIEWS = [{ az: 30, el: 30 }, { az: -30, el: 30 }, { az: 45, el: ISO }], DOWN = { az: 30, el: 48 };
   let AZ0 = 30, stageName = 'room';
   const STAGES = {
     room: { box: () => [X_BP - 12, Y_BACK - 8, 0, L.xEnd + 4, Math.max(L.matY1, 112) + 6, Math.max(TZ + 12, 80)], margin: 0.92 },
@@ -769,7 +771,7 @@ function mount({ HL, S, host, data, on = {} }) {
       case 'file': return `${tensorOf(data_.d, data_.f, data_.file.data)} · ${data_.file.data.rows.toLocaleString('en-US')} × ${data_.file.data.cols.toLocaleString('en-US')} · ${fmt(data_.file.data.params)} numbers`;
       case 'words': return `Index box · token_embd.weight, the token embedding table · ${fmt(M.emb)} numbers`;
       case 'guess': return 'Out-tray · the output head, which turns the last layer into a guess at the next word';
-      case 'blank': return 'A blank drawer · adding a layer is not possible yet';
+      case 'blank': return 'A blank drawer · new layers that learn instead of an adapter';
       case 'book': return 'Your book or notes';
       case 'helper': return `Helper model${data.helper && data.helper.model ? ` · ${data.helper.model}` : ''} · it writes the lesson cards`;
       case 'tray': case 'cards': return `Lesson cards · ${data.lessons || 0} written`;
@@ -1063,7 +1065,7 @@ function mount({ HL, S, host, data, on = {} }) {
     cardGeoms.clear();
     // The room turns only far enough to see the sides of the cabinets, tilts between a low and a high look, and its
     // target stays inside the room; each limit is come to softly.
-    sc = S.scene(host, { w, h, az: 20, el: EL0, scale: 1.2, limits: { az: [-52, 58], el: [16, 60], zoom: [0.6, 4.5], pan: Math.max(140, roomW * 0.5) }, snap: VIEWS, snapWithin: 9, snapPan: 40, label: `${D.model} and the Training Lab drawn as one room` });
+    sc = S.scene(host, { w, h, az: 20, el: EL0, scale: 1.2, limits: { az: [-52, 58], el: [16, 60], zoom: [0.6, 4.5], pan: Math.max(140, roomW * 0.5) }, snap: VIEWS, snapWithin: 7, snapPan: 40, label: `${D.model} and the Training Lab drawn as one room` });
     hookFrame();
     root = sc.node(null);
     mroot = sc.node(root, { pos: [X_MODEL, 0, 0] });
