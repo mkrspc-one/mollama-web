@@ -376,7 +376,7 @@ const abilitiesOf = (model) => {
 };
 
 // What the master model is told about the page with every message.
-const arenaBlock = ({ pickers, plan, problems, steps, changes, locked }) => {
+const arenaBlock = ({ pickers, plan, problems, steps, changes, locked, scores = {} }) => {
     const lines = ['<arena>', locked ? 'PAGE: the plan is running or has run, so it is locked; do not draw until the person presses Redesign.' : 'PAGE: planning. You may draw.'];
     lines.push('', 'COMPUTERS AND MODELS (device id, then model="name" to write in a step):');
     for (const device of pickers.devices) {
@@ -388,6 +388,7 @@ const arenaBlock = ({ pickers, plan, problems, steps, changes, locked }) => {
         lines.push(`- ${device.name} [device="${device.id}"]${device.kind === 'cloud' ? ' (online service, paid from credit: never put these in a plan; only the person chooses them)' : device.kind === 'pool' ? ' (a pool: uses all of its computers)' : ''}${models.length ? '' : ': no chat models'}`);
         for (const model of models) lines.push(`  - model="${model.name}" ${model.displayName && model.displayName !== model.name ? `(${model.displayName}) ` : ''}${abilitiesOf(model)}`);
     }
+    if (scores.table) lines.push('', scores.table);
     lines.push('', `ROLES: ${ROLES.map((role) => `${role.value} (${role.acts})`).join(', ')}. A checkpoint needs no model. A program step (role="program") needs no model either: it runs code in a sandbox with no network (language="python", "node" or "bash", code="THE PROGRAM" up to ${MAX_CODE} characters, minutes="N"; with no code it runs the code the step before it wrote), reads what it was handed from files in input/, and what it prints is its result. Step settings: each="lines", permissions="read,save,act", timeout and otherwise (checkpoint), offline="move" (another computer with the same model), "model" (another of the person's models), "cloud" (the closest Cloud model, paid from credit; only when the person asks) or "wait", with wait="MINUTES", for a step whose computer may go offline. Group settings: most, computer, minutes.`);
     lines.push(`ROLE SKILLS (ids): ${ROLES.filter((role) => role.skills.length).map((role) => `${role.value}: ${pickers.skillsFor(role.value).join(', ') || 'none here'}`).join('; ')}. Use find_skill for others; a skill may be written by id or name.`);
     lines.push(`CONNECTED TOOLS: ${pickers.tools.length ? pickers.tools.map((tool) => `${tool.id} (${tool.name}${tool.ready ? '' : ', not ready'})`).join(', ') : 'none'}. Web search, reading a page, the calculator and the date are always on for a model that can use tools.`);
@@ -395,6 +396,8 @@ const arenaBlock = ({ pickers, plan, problems, steps, changes, locked }) => {
     lines.push('', 'THE PLAN NOW:', plan && steps.length ? plan.trim() : '(empty)');
     const check = steps.filter((step) => problems[step.id]).map((step) => `- ${step.name}: ${problems[step.id].join(' ')}`);
     lines.push('', 'PLAN CHECK:', check.length ? check.join('\n') : 'ready to start');
+    const warned = steps.filter((step) => scores.warnings?.[step.id]).map((step) => `- ${step.name}: ${scores.warnings[step.id].join(' ')}`);
+    if (warned.length) lines.push('', 'PLAN WARNINGS (these do not stop a run):', ...warned);
     if (changes.length) lines.push('', 'WHAT THE PERSON CHANGED ON THE CANVAS SINCE YOUR LAST REPLY:', ...changes.map((change) => `- ${change}`));
     lines.push('</arena>');
     return lines.join('\n');
@@ -1230,6 +1233,19 @@ const ArenaPage = () => {
         return found;
     }, [steps, pickers, serverProblems]);
     const problemCount = Object.values(problems).flat().length;
+    // Stage 6B's scores for the person's own free models: a table for the master and warnings for weak picks.
+    const [scores, setScores] = useState({});
+    const freeNames = useMemo(() => [...new Set(pickers.devices.filter((device) => device.kind !== 'cloud' && device.online && !device.paused).flatMap((device) => (pickers.models[device.id]?.list || []).map((model) => model.name)))], [pickers.devices, pickers.models]);
+    useEffect(() => {
+        if (!freeNames.length && !steps.length) return undefined;
+        let current = true;
+        const timer = setTimeout(() => {
+            modelService.scores(freeNames, steps.map((step) => ({ id: step.id, model: step.model || '', acts: step.acts, skills: step.skills, tools: step.tools, permissions: step.permissions })))
+                .then((answer) => { if (current) setScores({ table: answer.table || '', warnings: answer.warnings || {} }); })
+                .catch(() => {});
+        }, 600);
+        return () => { current = false; clearTimeout(timer); };
+    }, [freeNames, steps]);
     const workerCount = steps.filter((step) => makes(step.acts)).length;
 
     const looks = useMemo(() => {
@@ -1242,8 +1258,10 @@ const ArenaPage = () => {
         }
         // While planning a step keeps the colour the plan gives it. One that stops Start is drawn in the error colour,
         // and says what is wrong when it is pointed at or selected, and in its details.
-        return Object.fromEntries(steps.filter((step) => problems[step.id]).map((step) => [step.id, { color: 'error', alert: true, tip: `To fix: ${problems[step.id].join(' ')}`, details: { fix: problems[step.id].join(' ') } }]));
-    }, [showRun, run, steps, problems]);
+        // A step whose model scores low for its work is drawn in the warning colour; it does not stop Start.
+        const warned = Object.fromEntries(steps.filter((step) => !problems[step.id] && scores.warnings?.[step.id]).map((step) => [step.id, { color: 'warning', tip: `Note: ${scores.warnings[step.id].join(' ')}`, details: { note: scores.warnings[step.id].join(' ') } }]));
+        return { ...warned, ...Object.fromEntries(steps.filter((step) => problems[step.id]).map((step) => [step.id, { color: 'error', alert: true, tip: `To fix: ${problems[step.id].join(' ')}`, details: { fix: problems[step.id].join(' ') } }])) };
+    }, [showRun, run, steps, problems, scores]);
 
     // Connectors show the run too, in words as well as colour: a result being handed over moves, work sent back along
     // one is amber, and one whose step failed is red.
@@ -1528,7 +1546,7 @@ const ArenaPage = () => {
             update(id, (entry) => ({ messages: [...entry.messages, { from: 'error', text: 'Choose a model for the master model first.' }] }));
             return;
         }
-        const block = arenaBlock({ pickers, plan: sent, problems, steps, changes, locked });
+        const block = arenaBlock({ pickers, plan: sent, problems, steps, changes, locked, scores });
         if (words) setAttached((now) => ({ ...now, files: [] }));
         const ask = fix || words || 'I changed the plan on the canvas, as listed above. In a few lines, say whether each change is a good idea and why. Redraw the plan only if a change breaks it.';
         update(id, (entry) => ({

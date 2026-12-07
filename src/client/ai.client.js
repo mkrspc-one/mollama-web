@@ -527,6 +527,8 @@ export const modelService = {
     // A removal or download names the computer the person confirmed; the server refuses one that names none.
     deleteModel: (name, deviceId) => api.post('/models/delete', { name }, onDevice(deviceId)),
     unloadModel: (name) => api.post('/models/unload', { name }, onViewed()),
+    // Stage 6B's scores for the models named, the master's table and the plan checker's warnings for the steps given.
+    scores: (models, steps = []) => api.post('/models/scores', { models, steps }),
     loadModel: (name, swap = false) => api.post('/models/load', { ...(name ? { name } : {}), ...(swap ? { swap } : {}) }, onDevice(chatDevice)),
     createModel: (request) => api.post('/models/create', request, onViewed()),
     updateModel: (request) => api.post('/models/update', request, onViewed()),
