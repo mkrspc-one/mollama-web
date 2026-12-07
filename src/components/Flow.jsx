@@ -1488,9 +1488,30 @@ const FlowCanvas = forwardRef(({
         setTimeout(() => attachRef.current?.(id, home.id), 80);
         return [...current, sanitizeNode({ id, type: 'editable', parentId: home.id, extent: 'parent', expandParent: true, position: { x: 24 + (inside % 3) * 150, y: 60 + Math.floor(inside / 3) * 70 }, data: { ...newStep } })];
       }
+      // A new box goes in the free place nearest the centre, never on another; a group holds two of the largest steps side by side.
+      const placed = current.filter((node) => !node.parentId).map((node) => {
+        const size = sizeOf(node, 120, 48);
+        return { x: node.position.x, y: node.position.y, w: Number(size.wide) || 120, h: Number(size.tall) || 48, group: node.type === 'group' };
+      });
+      const steps = placed.filter((one) => !one.group);
+      const stepW = Math.max(120, ...steps.map((one) => one.w));
+      const stepH = Math.max(48, ...steps.map((one) => one.h));
+      const [w, h] = kind === 'group' ? [Math.max(300, stepW * 2 + 72), Math.max(200, stepH + 104)] : [stepW, stepH];
+      const gap = 32;
+      const clash = (x, y) => placed.some((one) => x < one.x + one.w + gap && x + w + gap > one.x && y < one.y + one.h + gap && y + h + gap > one.y);
+      const spots = [];
+      for (let ring = 0; ring <= 10; ring++) {
+        for (let dx = -ring; dx <= ring; dx++) {
+          for (let dy = -ring; dy <= ring; dy++) {
+            if (Math.max(Math.abs(dx), Math.abs(dy)) === ring) spots.push({ x: centre.x - w / 2 + dx * (w + gap), y: centre.y - h / 2 + dy * (h + gap) });
+          }
+        }
+      }
+      spots.sort((a, b) => Math.hypot(a.x + w / 2 - centre.x, a.y + h / 2 - centre.y) - Math.hypot(b.x + w / 2 - centre.x, b.y + h / 2 - centre.y));
+      const spot = at ? { x: centre.x - w / 2, y: centre.y - h / 2 } : spots.find((one) => !clash(one.x, one.y)) || { x: centre.x - w / 2 + nudge, y: centre.y - h / 2 + nudge };
       const box = kind === 'group'
-        ? { id: `${prefix}-${number}`, type: 'group', position: { x: Math.round(centre.x - 150 + nudge), y: Math.round(centre.y - 100 + nudge) }, data: { label: 'Group', color: 'neutral' }, style: { width: 300, height: 200 } }
-        : { id: `${prefix}-${number}`, type: 'editable', position: { x: Math.round(centre.x - 60 + nudge), y: Math.round(centre.y - 20 + nudge) }, data: { ...newStep } };
+        ? { id: `${prefix}-${number}`, type: 'group', position: { x: Math.round(spot.x), y: Math.round(spot.y) }, data: { label: 'Group', color: 'neutral' }, style: { width: Math.round(w), height: Math.round(h) } }
+        : { id: `${prefix}-${number}`, type: 'editable', position: { x: Math.round(spot.x), y: Math.round(spot.y) }, data: { ...newStep } };
       return kind === 'group' ? [sanitizeNode(box), ...current] : [...current, sanitizeNode(box)];
     });
   }, [setNodes, newStep]);

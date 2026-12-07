@@ -10,7 +10,7 @@ import rehypeKatex from 'rehype-katex';
 import 'highlight.js/styles/github-dark.css';
 import {
     Page, Container, Card, Typography, Button, ButtonGroup, FloatingActionButton, Badge, Divider, Input, Select, Switch, Icon, Genie,
-    ProgressBar, CircularProgress, Data, Pagination, Flow, TreeView, Image, Video, Audio, PdfViewer, Slides, Sheet, Model3D, Editor, Frame
+    ProgressBar, CircularProgress, Data, Chart, Pagination, Flow, TreeView, Image, Video, Audio, PdfViewer, Slides, Sheet, Model3D, Editor, Frame
 } from '@components/Components';
 import { parseFlow } from '@components/Flow';
 import { readAppTheme } from '@components/Frame';
@@ -593,6 +593,7 @@ const BLOCK_SPEC = {
     ProgressBar: { props: ['value', 'max', 'label', 'showPercentage', 'color', 'size', 'striped', 'animated'], required: ['value'] },
     CircularProgress: { props: ['size', 'color'] },
     Data: { props: ['data', 'src', 'variant', 'fields'] },
+    Chart: { props: ['data', 'src', 'kind', 'x', 'y', 'series', 'title', 'unit', 'emphasis', 'height'] },
     Flow: { props: ['content', 'height', 'arrange', 'minimap', 'background'] },
     TreeView: { props: ['items'], required: ['items'] },
     Image: { props: ['src', 'content', 'alt', 'width', 'height'] },
@@ -639,12 +640,13 @@ const checkNode = (node, parent = null) => {
     if (name === 'FloatingActionButton' && parent !== 'Card') return 'FloatingActionButton must be placed directly inside a Card.';
     if (name === 'Image' && !props.src && !props.content) return 'Image needs "src" or "content".';
     const webSource = isText(props.src) && String(props.src).trim() !== '';
-    if (webSource && ['Model3D', 'Editor', 'Data', 'PdfViewer', 'Slides', 'Sheet', 'Video', 'Audio'].includes(name) && !isRemote(props.src)) return `${name}: src must be an https address.`;
+    if (webSource && ['Model3D', 'Editor', 'Data', 'Chart', 'PdfViewer', 'Slides', 'Sheet', 'Video', 'Audio'].includes(name) && !isRemote(props.src)) return `${name}: src must be an https address.`;
     const hasContent = typeof props.content === 'string' && props.content.trim() !== '';
     if (name === 'Frame' && !hasContent && !(isText(props.template) && String(props.template).includes('/'))) return 'Frame needs a page between its tags, or a template written as skill/file.';
     if (name === 'Model3D' && !webSource && !hasContent) return 'Model3D needs src, or the text of an OBJ or STL file between its tags.';
     if (name === 'Model3D' && webSource && !MODEL_FORMATS.includes(String(props.format || extensionOf(props.src)).toLowerCase())) return `Model3D can show these file types: ${MODEL_FORMATS.join(', ')}.`;
     if (name === 'Editor' && !webSource && !hasContent) return 'Editor needs src, or its text between its tags.';
+    if (name === 'Chart' && !webSource && (!Array.isArray(props.data) || props.data.length === 0)) return 'Chart needs src, or at least one <Row /> inside it.';
     if (name === 'Data' && !webSource) {
         if (!Array.isArray(props.data) || props.data.length === 0 || !props.data.every(isObject)) return 'Data needs src, or at least one <Row /> inside it.';
         if (props.fields !== undefined && !isObject(props.fields)) return 'Data: "fields" must be an object keyed by column.';
@@ -1167,6 +1169,8 @@ const assetsOf = (node, found = []) => {
     else if (name === 'Flow' && isText(props.content)) add({ name: 'diagram.flow', text: `<Flow${isText(props.arrange) ? ` arrange="${props.arrange}"` : ''}>\n${String(props.content).trim()}\n</Flow>\n` });
     else if (name === 'Data' && remote) add({ name: nameFromAddress(remote, 'table.csv'), address: remote });
     else if (name === 'Data' && Array.isArray(props.data) && props.data.length > 0) add({ name: 'table.csv', text: csvOf(props.data) });
+    else if (name === 'Chart' && remote) add({ name: nameFromAddress(remote, 'chart.csv'), address: remote });
+    else if (name === 'Chart' && Array.isArray(props.data) && props.data.length > 0) add({ name: 'chart.csv', text: csvOf(props.data) });
     else if (name === 'Image' && remote) add({ name: nameFromAddress(remote, 'picture'), address: remote });
     else if (name === 'Image' && isText(props.content) && /<svg[\s>]/i.test(String(props.content))) add({ name: `${fileSafe(props.alt, 'drawing')}.svg`, text: String(props.content) });
     else if (['Video', 'Audio', 'PdfViewer', 'Slides', 'Sheet'].includes(name) && remote) add({ name: nameFromAddress(remote, name.toLowerCase()), address: remote });
@@ -1269,6 +1273,10 @@ const renderBlock = (node, context, key, parent = null) => {
         return <WebFile key={key} address={props.src} kind="table">{(text) => <WebTable text={text} address={props.src} variant={props.variant} fields={props.fields} />}</WebFile>;
     }
     if (name === 'Data') return <Data key={key} size="sm" width="100%" variant={props.variant} data={props.data} fieldConfig={dataFields(props.fields)} />;
+    if (name === 'Chart') {
+        const chart = (data) => <Chart key={key} data={data} kind={props.kind} x={isText(props.x) ? String(props.x) : undefined} y={isText(props.y) ? String(props.y).split(',').map((one) => one.trim()).filter(Boolean) : undefined} series={isText(props.series) ? String(props.series) : undefined} title={isText(props.title) ? String(props.title) : undefined} unit={isText(props.unit) ? String(props.unit) : ''} emphasis={isText(props.emphasis) ? String(props.emphasis) : undefined} height={Number(props.height) > 60 ? Math.min(800, Number(props.height)) : 220} />;
+        return props.src ? <WebFile key={key} address={props.src} kind="table">{(text) => chart(tableRows(text, props.src) || [])}</WebFile> : chart(props.data);
+    }
     if (name === 'Flow') return <ChatFlow key={key} {...props} />;
     if (name === 'TreeView') return <TreeView key={key} size="sm" data={treeData(props.items)} />;
     if (name === 'Editor' && props.src) {
@@ -1352,7 +1360,7 @@ const TEXT_TAGS = ['Typography', 'Badge', 'Button'];
 const NUMBER_PROPS = ['value', 'max', 'columns', 'rows'];
 const TAG_NAMES = [
     'Container', 'Card', 'Divider', 'Typography', 'Badge', 'Icon', 'Button', 'ButtonGroup', 'FloatingActionButton', 'ProgressBar', 'CircularProgress',
-    'Data', 'Flow', 'TreeView', 'Image', 'Video', 'Audio', 'PdfViewer', 'Slides', 'Sheet', 'Model3D', 'Editor', 'Input', 'Select', 'Switch', 'Frame',
+    'Data', 'Chart', 'Flow', 'TreeView', 'Image', 'Video', 'Audio', 'PdfViewer', 'Slides', 'Sheet', 'Model3D', 'Editor', 'Input', 'Select', 'Switch', 'Frame',
     'Row', 'Column', 'Node', 'Edge', 'Item', 'Option'
 ];
 const EXACT_TAG = new Map(TAG_NAMES.map((name) => [name.toLowerCase(), name]));
@@ -1454,6 +1462,7 @@ const toNode = (element) => {
         if (Object.keys(fields).length > 0) out.fields = fields;
         return { component: 'Data', props: out };
     }
+    if (tag === 'Chart') return { component: 'Chart', props: { ...props, data: elements(children, 'Row').map((row) => Object.fromEntries(Object.entries(row.props).map(([key, value]) => [key, cellValue(value)]))) } };
     if (tag === 'Flow') return { component: 'Flow', props: { ...props, content: rawText(children) } };
     if (tag === 'TreeView') return { component: 'TreeView', props: { ...props, items: treeItems(children) } };
     if (tag === 'Select') {

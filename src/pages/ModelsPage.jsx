@@ -312,7 +312,7 @@ const LAB_FIRST = { lessons: 'tray', train: 'cabinet', exam: 'exam', result: 'ca
 const LabNotYet = ({ text }) => (
     <Container layout="flex" align="start" gap="xs" padding="none" width="100%" wrap={false}>
         <Badge size="xxs" color="warning">Not yet</Badge>
-        <Typography size="xxs" color="muted">{text}</Typography>
+        <Container padding="none" flexFill minWidth="0"><Typography size="xxs" color="muted">{text}</Typography></Container>
     </Container>
 );
 const LAB_DROPS = { 'cards:model': 'Drop to train on these lessons', 'model:exam': 'Drop to sit the exam, before and after' };
@@ -989,7 +989,7 @@ const LabTab = ({ device, onSteps }) => {
                     {note('An exercise is the kind of lesson. Following it, the helper writes the lesson cards: the questions and answers the model learns from.')}
                     <LabNotYet text="The helper's terms are not checked for a ban on training from its answers. Read them yourself." />
                     {lab?.writing.detail && ['failed', 'done'].includes(lab.writing.status) && note(lab.writing.detail, lab.writing.status === 'failed' ? 'error' : 'warning')}
-                    <Button size="xxs" flat onClick={() => setMore((now) => !now)}><Icon name={more ? 'FiChevronDown' : 'FiChevronRight'} size="xs" />{`${exercises.filter((one) => one.soon).length} more exercises are not built yet`}</Button>
+                    <Button size="xxs" flat onClick={() => setMore((now) => !now)}><Icon name={more ? 'FiChevronDown' : 'FiChevronRight'} size="xs" />{(({ length }) => `${length} more ${length === 1 ? 'exercise is' : 'exercises are'} not built yet`)(exercises.filter((one) => one.soon))}</Button>
                     {more && exercises.filter((one) => one.soon).map((one) => <Typography key={one.id} as="p" size="xxs" color="muted">{`${one.name}: ${one.soon.replace(/^Not yet: /, '')}`}</Typography>)}
                 </>
             );

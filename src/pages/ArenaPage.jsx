@@ -31,7 +31,7 @@ const ROLES = [
     { value: 'coder', label: 'Coder', acts: 'worker', skills: ['Implement', 'TDD', 'Diagnosing Bugs'] },
     { value: 'checkpoint', label: 'Checkpoint', acts: 'checkpoint', skills: [] },
     { value: 'program', label: 'Program', acts: 'program', skills: [] },
-    { value: 'reviewer', label: 'Reviewer', acts: 'reviewer', skills: ['Design Review'] },
+    { value: 'reviewer', label: 'Reviewer', acts: 'reviewer', skills: [] },
     { value: 'fact-checker', label: 'Fact-checker', acts: 'reviewer', skills: ['Research', 'Web Search'] },
     { value: 'critic', label: 'Critic', acts: 'reviewer', skills: ['Grill Me'] },
     { value: 'code-reviewer', label: 'Code reviewer', acts: 'reviewer', skills: ['Code Review'] },
@@ -166,18 +166,20 @@ const usePickers = () => {
     }, [readModels]);
     const deviceOf = useCallback((id) => devices.find((device) => device.id === id) || null, [devices]);
     const modelOf = useCallback((deviceId, name) => (models[deviceId]?.list || []).find((model) => model.name === name) || null, [models]);
-    const freeDevice = (devices.find((device) => device.id === current && device.kind !== 'cloud' && deviceService.ready(device)) || devices.find((device) => device.kind !== 'cloud' && deviceService.ready(device)) || devices.find((device) => device.kind !== 'cloud'))?.id || null;
-    const preferred = (devices.find((device) => device.id === current && deviceService.ready(device)) || devices.find((device) => deviceService.ready(device)) || devices.find((device) => device.online) || devices[0])?.id || null;
+    // A rented machine costs money by the hour, so it is chosen first only when nothing of the person's own is there.
+    const owned = [...devices.filter((device) => !device.rental), ...devices.filter((device) => device.rental)];
+    const freeDevice = (owned.find((device) => device.id === current && device.kind !== 'cloud' && !device.rental && deviceService.ready(device)) || owned.find((device) => device.kind !== 'cloud' && deviceService.ready(device)) || owned.find((device) => device.kind !== 'cloud'))?.id || null;
+    const preferred = (owned.find((device) => device.id === current && !device.rental && deviceService.ready(device)) || owned.find((device) => deviceService.ready(device)) || owned.find((device) => device.online) || owned[0])?.id || null;
     const skillsNamed = useCallback((names) => names.map((name) => skills.find((skill) => skill.name === name)?.id).filter(Boolean), [skills]);
     const skillsFor = useCallback((role) => skillsNamed(roleOf(role)?.skills || []), [skillsNamed]);
     const available = useMemo(() => devices.filter((device) => device.online && !device.paused)
-        .flatMap((device) => (models[device.id]?.list || []).map((model) => ({ device: device.id, deviceName: device.name, online: device.kind === 'cloud', model }))), [devices, models]);
+        .flatMap((device) => (models[device.id]?.list || []).map((model) => ({ device: device.id, deviceName: device.name, online: device.kind === 'cloud', rented: Boolean(device.rental), model }))), [devices, models]);
     // A stand-in for what the master model's skill would decide, from the person's own free models only (their computers and
     // pools, never a paid online model): tools for steps that look things up, a coding model for code, and a reviewer on a
     // different model from the steps it checks. With no free model there is no choice; the person picks.
     const placeFor = useCallback((role, avoid = []) => {
         const acts = actsOf(role);
-        const free = available.filter((entry) => !entry.online);
+        const free = available.filter((entry) => !entry.online && !entry.rented).length ? available.filter((entry) => !entry.online && !entry.rented) : available.filter((entry) => !entry.online);
         const others = free.filter((entry) => !avoid.includes(entry.model.name));
         const rank = (entry) => ({ gpu: 0, mixed: 1, cpu: 2, too_large: 4 })[entry.model.fit?.verdict] ?? 3;
         const all = [...(others.length ? others : free)].sort((a, b) => rank(a) - rank(b));
@@ -596,7 +598,7 @@ const StartPanel = ({ projectId, task, prepare, onStart }) => {
             </Container>
             <Switch size="xs" label="Fast: steps run side by side when memory allows" checked={fast} onChange={(event) => setFast(event.target.checked)} />
             <Typography as="p" size="xxs" color="muted" margin="none">{fast ? 'A step starts beside another on the same computer when its model is already loaded or fits in the memory left.' : 'Gentle (usual): one model at a time on each computer.'}</Typography>
-            <Button size="xs" color="primary" onClick={() => onStart({ ...(input.trim() ? { task: input.trim() } : {}), ...(Number(minutes) > 0 ? { minutes: Math.round(Number(minutes)) } : {}), ...(Number(tokens) >= 100 ? { tokens: Math.round(Number(tokens)) } : {}), ...(Number(credit) > 0 ? { credit: Math.max(1, Math.round(Number(credit) * 100)) } : {}), ...(fast ? { mode: 'fast' } : {}) })}><Icon name="FiPlay" size="xs" />Start</Button>
+            <Button size="xs" color="primary" onClick={() => onStart({ ...(input.trim() ? { task: input.trim() } : {}), ...(Number(minutes) > 0 ? { minutes: Math.round(Number(minutes)) } : {}), ...(Number(tokens) > 0 ? { tokens: Math.max(100, Math.round(Number(tokens))) } : {}), ...(Number(credit) > 0 ? { credit: Math.max(1, Math.round(Number(credit) * 100)) } : {}), ...(fast ? { mode: 'fast' } : {}) })}><Icon name="FiPlay" size="xs" />Start</Button>
         </Container>
     );
 };

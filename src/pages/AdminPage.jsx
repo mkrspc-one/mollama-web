@@ -9,8 +9,27 @@ import { authService } from '@/client/auth.client';
 import {
     Page, Container, Card, Button, Typography, Icon, Input, Badge,
     CircularProgress, Select, Switch, Divider, PageLoading, LoadingText, ProgressBar, Data,
-    ButtonGroup
+    ButtonGroup, Chart
 } from '@components/Components';
+
+// The server's traffic as charts: requests a day by how they ended, response time a day, and today hour by hour.
+const LogCharts = ({ stats }) => {
+    const daily = stats?.trafficPatterns?.daily || [];
+    const hours = stats?.trafficPatterns?.recentActivity || [];
+    if (!daily.length && !hours.length) return null;
+    const shortDay = (day) => new Date(`${day}T12:00:00Z`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' });
+    const outcomes = daily.map((day) => ({ day: shortDay(day.day), Answered: Math.max(0, day.requests - day.refused - day.errors), Refused: day.refused, 'Server errors': day.errors }));
+    const speed = daily.filter((day) => day.requests > 0).map((day) => ({ day: shortDay(day.day), ms: day.avgResponseTime }));
+    const byHour = new Map(hours.map((entry) => [Number(entry._id?.hour ?? entry._id), entry.count]));
+    const today = hours.length ? Array.from({ length: Math.max(new Date().getUTCHours(), ...byHour.keys()) + 1 }, (_, hour) => ({ hour: `${String(hour).padStart(2, '0')}:00`, requests: byHour.get(hour) || 0 })) : [];
+    return (
+        <Container layout="grid" columns="auto-lg" gap="md" padding="none" width="100%" align="stretch">
+            {outcomes.length > 0 && <Card padding="md" minWidth="0"><Chart data={outcomes} kind="stacked" x="day" title="Requests a day, last 30 days" height={200} /></Card>}
+            {speed.length > 1 && <Card padding="md" minWidth="0"><Chart data={speed} kind="line" x="day" y="ms" unit="ms" title="Average response time a day" height={200} /></Card>}
+            {today.length > 0 && <Card padding="md" minWidth="0"><Chart data={today} kind="column" x="hour" y="requests" title="Requests today, by hour (UTC)" height={200} /></Card>}
+        </Container>
+    );
+};
 
 // ─── Edit User Form ───────────────────────────────────────────────────────────
 
@@ -646,6 +665,7 @@ const AdminPage = () => {
                                 </Facts>
                             )}
                         </Container>
+                        <LogCharts stats={adminData.logStats} />
                         {adminData.logs && adminData.logs.length > 0 ? (
                             <Container layout="flex-column" gap="sm" padding="none" width="100%">
                                 <Typography as="h3" size="sm" weight="semibold">{`Request log (${adminData.logs.length})`}</Typography>

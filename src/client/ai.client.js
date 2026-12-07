@@ -337,6 +337,16 @@ export const deviceService = {
     memory: () => api.get('/devices/memory'),
     freeMemory: (id, model, options = {}) => api.post(`/devices/${id}/memory`, { model, ...options }),
     pools: () => api.get('/devices/pools'),
+    // The computer this page runs in, when it runs in the desktop app (null in a browser).
+    thisComputer: async () => {
+        try {
+            return (await window.desktop?.deviceState?.())?.deviceId || null;
+        } catch {
+            return null;
+        }
+    },
+    // Replies day by day, by model and by computer over the last `days`, beside the span before.
+    usage: (days = 14) => api.get(`/usage?days=${days}`),
     checkPools: () => api.post('/devices/pools/check', {}),
     setPoolRole: (id, role) => api.put(`/devices/${id}/pool`, { role }),
     // The computers plus the online services a person has connected, for choosing where a chat's model runs.
