@@ -2,7 +2,7 @@ import React, { useCallback, useEffect, useMemo, useState } from 'react';
 import { Navigate, useNavigate } from 'react-router-dom';
 import { useAuth } from '@contexts/AuthContext';
 import { useNotification } from '@contexts/NotificationContext';
-import { Page, Container, Card, Button, ButtonGroup, Typography, Icon, Badge, Input, Select, Divider, Data, Flow, TreeView, ProgressBar, Chart, Reveal, RotatingWords, ScrollScene, SceneStep, SceneSteps, ScrollWords, ScrollTrack, ScrollAway, ScrollRail } from '@components/Components';
+import { Page, Container, Card, Button, ButtonGroup, Typography, Icon, Badge, Input, Select, Divider, Data, Flow, TreeView, ProgressBar, Chart, ScrollScene, SceneStep, SceneSteps, ScrollTrack, ScrollAway, ScrollRail } from '@components/Components';
 import { deviceService, modelService, desktopService, describeError, useActivity } from '../client/ai.client';
 import { CopyButton } from './ChatPage';
 
@@ -665,56 +665,48 @@ const HomePage = () => {
             <Container layout="flex-column" gap="none" padding="none" width="100%" wrap={false}>
             <ScrollAway>
                 <Container as="section" id="top" layout="flex-column" align="center" justify="center" gap="xl" padding="none" width="100%" minHeight="calc(100svh - 140px)" wrap={false}>
-                    <Reveal from="blur">
+                    <Container padding="none" reveal="blur">
                         <Badge size="sm" color="secondary">Local AI, no command line</Badge>
-                    </Reveal>
-                    <Reveal from="up" delay={1}>
-                        <Container padding="none" maxWidth="940px">
-                            <Typography as="h1" size="4xl" weight="extrabold" font="secondary" align="center">
-                                Ask your own computer,{' '}
-                                <Typography as="span" size="4xl" weight="extrabold" font="secondary" color="primary" animation={still ? 'none' : 'gradient'} animationDuration={5000}>all your computers.</Typography>
-                            </Typography>
-                        </Container>
-                    </Reveal>
-                    <Reveal from="up" delay={2}>
-                        <Container layout="flex" justify="center" align="center" padding="none" minHeight="3.5rem" maxWidth="640px" wrap={false}>
-                            <Typography size="lg" color="muted" align="center"><RotatingWords words={PITCH} typing={40} hold={2600} block plain /></Typography>
-                        </Container>
-                    </Reveal>
-                    <Container padding="none" width="100%" maxWidth="720px">
-                        <Reveal from="up" delay={3}>
-                            <Container layout="flex-column" gap="sm" padding="none" width="100%" wrap={false}>
-                                <Container layout="flex" align="center" gap="sm" padding="none" width="100%" wrap={false}>
-                                    <Input
-                                        size="lg"
-                                        flexFill
-                                        width="100%"
-                                        placeholder={demo.prompt}
-                                        aria-label="Ask a first question"
-                                        value={prompt}
-                                        onChange={(event) => setPrompt(event.target.value)}
-                                        onKeyDown={(event) => { if (event.key === 'Enter') showMore(); }}
-                                    />
-                                    <Button size="lg" color="secondary" variant="solid" title="Ask" aria-label="Ask" onClick={showMore}>
-                                        <Icon name="FiArrowDown" />
-                                    </Button>
-                                </Container>
-                                <Container layout="flex" align="center" justify="center" gap="xs" padding="none" width="100%">
-                                    {DEMOS.map((item) => (
-                                        <Button key={item.id} size="xs" variant="ghost" onClick={() => choose(item, true)}>
-                                            <Icon name={item.icon} />{item.chip}
-                                        </Button>
-                                    ))}
-                                </Container>
-                            </Container>
-                        </Reveal>
                     </Container>
-                    <Reveal from="up" delay={4}>
-                        <Container layout="flex" align="center" justify="center" gap="sm" padding="none">
-                            <Button size="md" onClick={() => navigate(start)}>{mainAction}</Button>
-                            <Button size="md" variant="ghost" onClick={showFit}><Icon name="FiCpu" />Check your computer</Button>
+                    <Container padding="none" maxWidth="940px" reveal="up" revealDelay={1}>
+                        <Typography as="h1" size="4xl" weight="extrabold" font="secondary" align="center">
+                            Ask your own computer,{' '}
+                            <Typography as="span" size="4xl" weight="extrabold" font="secondary" color="primary" animation={still ? 'none' : 'gradient'} animationDuration={5000}>all your computers.</Typography>
+                        </Typography>
+                    </Container>
+                    <Container layout="flex" justify="center" align="center" padding="none" minHeight="3.5rem" maxWidth="640px" wrap={false} reveal="up" revealDelay={2}>
+                        <Typography size="lg" color="muted" align="center" animation="rotate-words" animationConfig={{ words: PITCH, typing: 40, hold: 2600, block: true, plain: true }} />
+                    </Container>
+                    <Container padding="none" width="100%" maxWidth="720px">
+                        <Container layout="flex-column" gap="sm" padding="none" width="100%" wrap={false} reveal="up" revealDelay={3}>
+                            <Container layout="flex" align="center" gap="sm" padding="none" width="100%" wrap={false}>
+                                <Input
+                                    size="lg"
+                                    flexFill
+                                    width="100%"
+                                    placeholder={demo.prompt}
+                                    aria-label="Ask a first question"
+                                    value={prompt}
+                                    onChange={(event) => setPrompt(event.target.value)}
+                                    onKeyDown={(event) => { if (event.key === 'Enter') showMore(); }}
+                                />
+                                <Button size="lg" color="secondary" variant="solid" title="Ask" aria-label="Ask" onClick={showMore}>
+                                    <Icon name="FiArrowDown" />
+                                </Button>
+                            </Container>
+                            <Container layout="flex" align="center" justify="center" gap="xs" padding="none" width="100%">
+                                {DEMOS.map((item) => (
+                                    <Button key={item.id} size="xs" variant="ghost" onClick={() => choose(item, true)}>
+                                        <Icon name={item.icon} />{item.chip}
+                                    </Button>
+                                ))}
+                            </Container>
                         </Container>
-                    </Reveal>
+                    </Container>
+                    <Container layout="flex" align="center" justify="center" gap="sm" padding="none" reveal="up" revealDelay={4}>
+                        <Button size="md" onClick={() => navigate(start)}>{mainAction}</Button>
+                        <Button size="md" variant="ghost" onClick={showFit}><Icon name="FiCpu" />Check your computer</Button>
+                    </Container>
                 </Container>
             </ScrollAway>
 
@@ -786,10 +778,9 @@ const HomePage = () => {
 
             <Container as="section" id="yours" layout="flex" justify="center" padding="none" width="100%" wrap={false}>
                 <Container padding="none" maxWidth="900px">
-                    <ScrollWords
-                        as="h2"
-                        text="Your questions, your files and your models stay on machines you own. Mollama makes them as easy to use as any online assistant, and does more with them."
-                    />
+                    <Typography as="h2" size="3xl" weight="semibold" font="secondary" margin="none" width="100%" animation="scroll-words">
+                        Your questions, your files and your models stay on machines you own. Mollama makes them as easy to use as any online assistant, and does more with them.
+                    </Typography>
                 </Container>
             </Container>
 
@@ -810,22 +801,20 @@ const HomePage = () => {
                 ))}
             </ScrollTrack>
 
-            <Reveal from="up">
+            <Container padding="none" reveal="up">
                 <Calculator user={user} />
-            </Reveal>
+            </Container>
 
             <Section id="more" title="What Mollama adds to a local model" lead="Everything a local model needs to be useful, in one app you run yourself.">
                 <Container layout="grid" columns={3} gap="xl" padding="none" width="100%">
                     {FEATURES.map((item, index) => (
-                        <Reveal key={item.title} from="up" delay={index % 3}>
-                            <Container layout="flex" align="start" gap="sm" padding="none" minWidth="0" wrap={false}>
-                                <Icon name={item.icon} size="md" color="primary" />
-                                <Container layout="flex-column" gap="xs" padding="none" minWidth="0" wrap={false}>
-                                    <Typography as="h3" size="sm" weight="semibold">{item.title}</Typography>
-                                    <Typography size="xs" color="muted">{item.text}</Typography>
-                                </Container>
+                        <Container key={item.title} layout="flex" align="start" gap="sm" padding="none" minWidth="0" wrap={false} reveal="up" revealDelay={index % 3}>
+                            <Icon name={item.icon} size="md" color="primary" />
+                            <Container layout="flex-column" gap="xs" padding="none" minWidth="0" wrap={false}>
+                                <Typography as="h3" size="sm" weight="semibold">{item.title}</Typography>
+                                <Typography size="xs" color="muted">{item.text}</Typography>
                             </Container>
-                        </Reveal>
+                        </Container>
                     ))}
                 </Container>
             </Section>
@@ -833,15 +822,13 @@ const HomePage = () => {
             <Section id="start" title="Three steps to a first answer" lead="From nothing installed to your first answer, without touching a command line.">
                 <Container layout="grid" columns={3} gap="xl" padding="none" width="100%">
                     {STEPS.map(([title, text], index) => (
-                        <Reveal key={title} from="up" delay={index}>
-                            <Container layout="flex" align="start" gap="md" padding="none" minWidth="0" wrap={false}>
-                                <Typography size="xl" weight="semibold" font="secondary" color="muted">{index + 1}</Typography>
-                                <Container layout="flex-column" gap="xs" padding="none" minWidth="0" wrap={false}>
-                                    <Typography as="h3" size="sm" weight="semibold">{title}</Typography>
-                                    <Typography size="xs" color="muted">{text}</Typography>
-                                </Container>
+                        <Container key={title} layout="flex" align="start" gap="md" padding="none" minWidth="0" wrap={false} reveal="up" revealDelay={index}>
+                            <Typography size="xl" weight="semibold" font="secondary" color="muted">{index + 1}</Typography>
+                            <Container layout="flex-column" gap="xs" padding="none" minWidth="0" wrap={false}>
+                                <Typography as="h3" size="sm" weight="semibold">{title}</Typography>
+                                <Typography size="xs" color="muted">{text}</Typography>
                             </Container>
-                        </Reveal>
+                        </Container>
                     ))}
                 </Container>
                 <Container layout="flex-column" gap="sm" padding="none" width="100%" wrap={false}>
@@ -850,16 +837,14 @@ const HomePage = () => {
                 </Container>
             </Section>
 
-            <Reveal from="scale">
-                <Container as="section" layout="flex-column" align="center" gap="lg" padding="xl" width="100%" wrap={false}>
-                    <Typography as="h2" size="3xl" weight="bold" font="secondary" align="center">Ask your own computer.</Typography>
-                    <Typography as="p" size="md" color="muted" align="center" margin="none">Mollama is a web app for Ollama, with a desktop app for Windows, macOS and Linux.</Typography>
-                    <Container layout="flex" align="center" justify="center" gap="sm" padding="none">
-                        <Button size="lg" color="secondary" variant="solid" onClick={() => navigate(start)}>{mainAction}</Button>
-                        <Button size="lg" onClick={showFit}>Check your computer</Button>
-                    </Container>
+            <Container as="section" layout="flex-column" align="center" gap="lg" padding="xl" width="100%" wrap={false} reveal="scale">
+                <Typography as="h2" size="3xl" weight="bold" font="secondary" align="center">Ask your own computer.</Typography>
+                <Typography as="p" size="md" color="muted" align="center" margin="none">Mollama is a web app for Ollama, with a desktop app for Windows, macOS and Linux.</Typography>
+                <Container layout="flex" align="center" justify="center" gap="sm" padding="none">
+                    <Button size="lg" color="secondary" variant="solid" onClick={() => navigate(start)}>{mainAction}</Button>
+                    <Button size="lg" onClick={showFit}>Check your computer</Button>
                 </Container>
-            </Reveal>
+            </Container>
 
             <Container as="footer" layout="flex-column" gap="lg" padding="none" width="100%" wrap={false}>
                 <Divider />

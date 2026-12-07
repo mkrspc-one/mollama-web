@@ -1,8 +1,10 @@
 import React, { createContext, useContext, useEffect, useLayoutEffect, useRef, useState } from 'react';
+import Container from './Container';
 import './styles/Scroll.css';
 
-// Scroll-driven motion for long pages (landing pages, tours): a part reveals as it enters, a pinned scene plays as it
-// is scrolled through, words light up as they are read. Every part writes its progress to CSS variables on its own
+// Scroll-driven motion for long pages (landing pages, tours): a pinned scene plays as it is scrolled through, a row
+// travels sideways, layers drift. Text motion is Typography's `animation`, and reveal on scroll is `reveal` on
+// Container and Card. Every part writes its progress to CSS variables on its own
 // element (no render per frame), and with reduced motion each shows its finished state and nothing moves.
 const stillWanted = () => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
 const clamp = (value) => Math.min(1, Math.max(0, value));
@@ -75,28 +77,6 @@ export const useScrollProgress = (ref, { mode = 'through', variable = '--scroll'
             latest.current?.(value);
         });
     }, [ref, mode, variable, always]);
-};
-
-// A part that rises, slides, grows or comes into focus once as it scrolls into view.
-export const Reveal = ({ children, from = 'up', delay = 0, as: Tag = 'div', className = '', once = true, ...rest }) => {
-    const ref = useRef(null);
-    const [shown, setShown] = useState(stillWanted);
-    useEffect(() => {
-        const element = ref.current;
-        if (!element || shown && once) return undefined;
-        const observer = new IntersectionObserver((entries) => {
-            const seen = entries.some((entry) => entry.isIntersecting);
-            if (seen) setShown(true);
-            else if (!once) setShown(false);
-        }, { rootMargin: '0px 0px -12% 0px', threshold: 0.12 });
-        observer.observe(element);
-        return () => observer.disconnect();
-    }, [shown, once]);
-    return (
-        <Tag ref={ref} className={`scroll-reveal scroll-from-${from} ${shown ? 'scroll-shown' : ''} ${className}`} data-delay={delay || undefined} {...rest}>
-            {children}
-        </Tag>
-    );
 };
 
 const SceneContext = createContext({ progress: 0, step: 0, steps: 1 });
@@ -189,20 +169,6 @@ export const SceneStep = ({ at, children, className = '' }) => {
     );
 };
 
-// Text whose words light up one after another as it is read down the page.
-export const ScrollWords = ({ text, as: Tag = 'p', className = '' }) => {
-    const ref = useRef(null);
-    useScrollProgress(ref, { mode: 'through' });
-    const words = String(text || '').split(/\s+/).filter(Boolean);
-    return (
-        <Tag ref={ref} className={`scroll-words ${className}`} aria-label={text}>
-            {words.map((word, index) => (
-                <span key={index} aria-hidden="true" className="scroll-word" data-i={index} ref={(node) => node?.style.setProperty('--at', (index / Math.max(1, words.length)).toFixed(4))}>{word} </span>
-            ))}
-        </Tag>
-    );
-};
-
 // A picture or panel that grows from a smaller, rounder frame to fill its place as it scrolls in (or the reverse with `out`).
 export const ScrollZoom = ({ children, from = 0.82, out = false, className = '' }) => {
     const ref = useRef(null);
@@ -259,7 +225,7 @@ export const ScrollTrack = ({ children, className = '', label, id, pace = 1, lea
         <section ref={outer} id={id} className={`scroll-scene scroll-track-scene ${stacked ? 'scroll-track-stacked' : ''} ${className}`} aria-label={label}>
             <div className="scroll-scene-stage scroll-track-stage">
                 <div ref={track} className="scroll-track">
-                    {stacked ? React.Children.map(children, (child) => child && <Reveal from="up">{child}</Reveal>) : children}
+                    {stacked ? React.Children.map(children, (child) => child && <Container reveal="up" padding="none" gap="none">{child}</Container>) : children}
                 </div>
             </div>
         </section>
@@ -308,78 +274,6 @@ export const ScrollRail = ({ items, label = 'On this page', className = '' }) =>
                 </button>
             ))}
         </nav>
-    );
-};
-
-// A number that counts up to its value the first time it is seen.
-export const ScrollCount = ({ to, duration = 1400, format = (value) => Math.round(value).toLocaleString(), className = '' }) => {
-    const ref = useRef(null);
-    const [value, setValue] = useState(() => (stillWanted() ? to : 0));
-    useEffect(() => {
-        const element = ref.current;
-        if (!element || stillWanted()) {
-            setValue(to);
-            return undefined;
-        }
-        let frame = 0;
-        const observer = new IntersectionObserver((entries) => {
-            if (!entries.some((entry) => entry.isIntersecting)) return;
-            observer.disconnect();
-            const start = performance.now();
-            const tick = (now) => {
-                const done = Math.min(1, (now - start) / duration);
-                setValue(to * (1 - (1 - done) ** 3));
-                if (done < 1) frame = requestAnimationFrame(tick);
-            };
-            frame = requestAnimationFrame(tick);
-        }, { threshold: 0.4 });
-        observer.observe(element);
-        return () => {
-            observer.disconnect();
-            cancelAnimationFrame(frame);
-        };
-    }, [to, duration]);
-    return <span ref={ref} className={`scroll-count ${className}`}>{format(value)}</span>;
-};
-
-// Words that take turns in one place, each typed in and taken out ("your computer", "your computers", ...).
-// `block` lets long lines wrap and centres them; `plain` keeps the colour of the text around them.
-export const RotatingWords = ({ words, typing = 55, hold = 1900, block = false, plain = false, className = '' }) => {
-    const [state, setState] = useState({ index: 0, shown: stillWanted() ? String(words?.[0] || '') : '' });
-    useEffect(() => {
-        if (!words?.length || stillWanted()) return undefined;
-        let index = 0;
-        let shown = '';
-        let removing = false;
-        let timer = null;
-        const step = () => {
-            const word = words[index];
-            if (!removing && shown.length < word.length) {
-                shown = word.slice(0, shown.length + 1);
-                timer = setTimeout(step, typing);
-            } else if (!removing) {
-                removing = true;
-                timer = setTimeout(step, hold);
-            } else if (shown.length > 0) {
-                shown = shown.slice(0, -1);
-                timer = setTimeout(step, typing / 2);
-            } else {
-                removing = false;
-                index = (index + 1) % words.length;
-                timer = setTimeout(step, typing * 4);
-            }
-            setState({ index, shown });
-        };
-        timer = setTimeout(step, typing);
-        return () => clearTimeout(timer);
-    }, [words, typing, hold]);
-    const longest = (words || []).reduce((most, word) => (word.length > most.length ? word : most), '');
-    return (
-        <span className={`rotating-words ${block ? 'rotating-words-block' : ''} ${plain ? 'rotating-words-plain' : ''} ${className}`} aria-live="off">
-            <span className="rotating-words-sizer" aria-hidden="true">{longest}</span>
-            <span className="rotating-words-now" aria-hidden="true">{state.shown}<span className="rotating-words-caret" aria-hidden="true" /></span>
-            <span className="rotating-words-read">{(words || []).join(', ')}</span>
-        </span>
     );
 };
 

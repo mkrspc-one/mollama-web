@@ -7,6 +7,7 @@ let asked = null;
 export const billingService = {
     getState: () => api.get('/billing'),
     getLines: (params) => api.get('/billing/lines', { params }),
+    getHistory: (days) => api.get('/billing/history', { params: { days } }),
     startCheckout: (amount, inPage = false) => api.post('/billing/checkout', { amount, inPage }),
     findPeople: (find) => api.get('/billing/people', { params: { find } }),
     getPerson: (id, params) => api.get(`/billing/people/${id}`, { params }),

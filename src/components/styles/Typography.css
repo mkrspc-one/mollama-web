@@ -790,3 +790,33 @@ label.typography {
     line-height: inherit;
     letter-spacing: inherit;
 }
+
+/* scroll-words, rotate-words and count animations */
+.typography-animation-scroll-words { display: block; }
+.typography-scroll-word {
+    opacity: calc(0.18 + 0.82 * clamp(0, (var(--scroll, 0) * 2.4 - 0.5 - var(--at, 0)) * 8, 1));
+    transition: opacity 0.12s linear;
+}
+.typography-animation-read { position: absolute; width: 1px; height: 1px; overflow: hidden; clip: rect(0 0 0 0); white-space: nowrap; }
+.typography-animation-rotate { display: inline-grid; vertical-align: bottom; text-align: left; }
+.typography-rotate-sizer, .typography-rotate-now { grid-area: 1 / 1; white-space: nowrap; }
+.typography-rotate-sizer { visibility: hidden; }
+.typography-rotate-now { color: var(--primary-color); }
+.typography-animation-rotate-plain .typography-rotate-now { color: inherit; }
+.typography-animation-rotate-block { display: grid; justify-items: center; text-align: center; }
+.typography-animation-rotate-block .typography-rotate-sizer, .typography-animation-rotate-block .typography-rotate-now { white-space: normal; }
+.typography-rotate-caret {
+    display: inline-block;
+    width: 0.08em;
+    height: 0.9em;
+    margin-left: 0.06em;
+    vertical-align: -0.08em;
+    background: currentColor;
+    animation: typography-rotate-caret 1s steps(1) infinite;
+}
+@keyframes typography-rotate-caret { 50% { opacity: 0; } }
+.typography-animation-count { font-variant-numeric: proportional-nums; }
+@media (prefers-reduced-motion: reduce) {
+    .typography-scroll-word { opacity: 1; }
+    .typography-rotate-caret { animation: none; }
+}

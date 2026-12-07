@@ -454,6 +454,34 @@ export const useResizable = (resizable, elementRef, onResize = null) => {
  * - Built-in trigger capabilities
  * - Theme inheritance: nested components inherit theme from Container
  */
+// Reveal on scroll (`reveal` on Container and Card): the part rises, slides, grows or comes into focus once as it
+// scrolls into view; with reduced motion it is simply there. `delay` (0 to 5) staggers parts that arrive together.
+const REVEALS = ['up', 'down', 'left', 'right', 'scale', 'blur'];
+export const useReveal = (ref, reveal, delay = 0) => {
+    const on = REVEALS.includes(reveal);
+    const still = () => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+    const [shown, setShown] = useState(() => !on || still());
+    useEffect(() => {
+        const element = ref.current;
+        if (!on || !element || still()) {
+            setShown(true);
+            return undefined;
+        }
+        setShown(false);
+        const observer = new IntersectionObserver((entries) => {
+            if (!entries.some((entry) => entry.isIntersecting)) return;
+            observer.disconnect();
+            setShown(true);
+        }, { rootMargin: '0px 0px -12% 0px', threshold: 0.12 });
+        observer.observe(element);
+        return () => observer.disconnect();
+    }, [ref, on, reveal]);
+    return {
+        revealClass: on ? `reveal reveal-from-${reveal} ${shown ? 'reveal-shown' : ''}` : '',
+        revealProps: on && delay ? { 'data-reveal-delay': delay } : {}
+    };
+};
+
 export const Container = forwardRef(({
     children,
     className = '', // Additional classes for custom styling
@@ -503,6 +531,8 @@ export const Container = forwardRef(({
     genieTrigger = 'click', // 'click', 'hover', 'contextmenu'
     onGenieShow = null, // Callback when genie shows
     onGenieHide = null, // Callback when genie hides
+    reveal = null, // null, 'up', 'down', 'left', 'right', 'scale', 'blur': rises, slides, grows or comes into focus once as it scrolls into view
+    revealDelay = 0, // 0 to 5: steps of delay before it reveals, to stagger parts that arrive together
     ...props
 }, ref) => {
     const effectiveTheme = useTheme();
@@ -597,6 +627,7 @@ export const Container = forwardRef(({
 
     // Genie integration using simplified portal hook
     const containerRef = ref || useRef(null);
+    const {revealClass, revealProps} = useReveal(containerRef, reveal, revealDelay);
     const {triggerProps, GeniePortal} = useGeniePortal(
         genieConfig,
         containerRef,
@@ -714,7 +745,8 @@ export const Container = forwardRef(({
             {...domProps}
             {...triggerProps}
             style={mergedStyle}
-            className={`container themed-container ${getLayoutClass()} ${getColumnsClass()} ${getGapClass()} ${getPaddingClass()} ${getAlignClass()} ${getJustifyClass()} ${getMarginClass()} ${getWrapClass()} ${getJustifySelfClass()} ${flexFillClass} ${spanClass} ${hoverableClass} ${genieConfig ? 'genie-trigger' : ''} ${backgroundClass} ${resizeClass} theme-${containerTheme} ${className}`}
+            className={`container themed-container ${getLayoutClass()} ${getColumnsClass()} ${getGapClass()} ${getPaddingClass()} ${getAlignClass()} ${getJustifyClass()} ${getMarginClass()} ${getWrapClass()} ${getJustifySelfClass()} ${flexFillClass} ${spanClass} ${hoverableClass} ${genieConfig ? 'genie-trigger' : ''} ${backgroundClass} ${resizeClass} ${revealClass} theme-${containerTheme} ${className}`}
+            {...revealProps}
             data-theme={containerTheme}
             data-theme-source={theme ? 'local' : 'inherited'}
             data-genie-position={genieConfig?.position || 'auto'}

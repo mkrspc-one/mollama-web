@@ -2,6 +2,7 @@ import React, { useState, useEffect, useRef, useMemo, useCallback } from 'react'
 import { Link, useInRouterContext } from 'react-router-dom';
 import { useTheme } from '@contexts/ThemeContext';
 import { useSpring, useSprings, animated } from '@react-spring/web';
+import { useScrollProgress } from './Scroll';
 
 // Hook to handle animation configuration defaults
 const useAnimationConfig = (config, duration, stagger, length) => {
@@ -35,13 +36,21 @@ const useAnimationConfig = (config, duration, stagger, length) => {
             borderColor: 'primary',
             scrambleRadius: 100,
             scrambleSpeed: 30,
-            scrambleChars: '!<>-_\\/[]{}—=+*^?#________'
+            scrambleChars: '!<>-_\\/[]{}—=+*^?#________',
+            words: [], // rotate-words: the words that take turns after the children
+            typing: 55, // rotate-words: ms to type a letter
+            hold: 1900, // rotate-words: ms a typed word stays
+            block: false, // rotate-words: long lines wrap and centre
+            plain: false, // rotate-words: keep the colour of the text around them
+            to: undefined, // count: the number counted up to (else the children)
+            duration: 1400, // count: ms to count
+            format: (value) => Math.round(value).toLocaleString() // count: how the number is drawn
         };
         return { ...defaults, ...config };
     }, [config, duration]);
 };
 
-const TEXT_BLOCK_ANIMATIONS = ['typewriter', 'decrypt', 'scramble', 'proximity', 'circular', 'focus', 'gradient', 'shiny', 'glitch'];
+const TEXT_BLOCK_ANIMATIONS = ['typewriter', 'decrypt', 'scramble', 'proximity', 'circular', 'focus', 'gradient', 'shiny', 'glitch', 'scroll-words', 'rotate-words', 'count'];
 
 // Hook to handle text splitting
 const useTextSplitting = (text, animation, splitBy) => {
@@ -96,6 +105,30 @@ const useAnimationTrigger = (ref, animation, animateOn, onStart) => {
     const [isHovering, setIsHovering] = useState(false);
     const hasStartedRef = useRef(false);
     
+    // animateOn="view": the animation starts the first time the text scrolls into view.
+    useEffect(() => {
+        const element = ref.current;
+        if (animation === 'none' || animateOn !== 'view' || !element) return undefined;
+        const begin = () => {
+            setShouldAnimate(true);
+            if (!hasStartedRef.current && onStart) {
+                onStart();
+                hasStartedRef.current = true;
+            }
+        };
+        if (typeof IntersectionObserver === 'undefined' || (typeof window !== 'undefined' && window.matchMedia?.('(prefers-reduced-motion: reduce)').matches)) {
+            begin();
+            return undefined;
+        }
+        const observer = new IntersectionObserver((entries) => {
+            if (!entries.some((entry) => entry.isIntersecting)) return;
+            observer.disconnect();
+            begin();
+        }, { rootMargin: '0px 0px -12% 0px', threshold: 0.12 });
+        observer.observe(element);
+        return () => observer.disconnect();
+    }, [ref, animation, animateOn, onStart]);
+
     useEffect(() => {
         if (animation === 'none') {
             setShouldAnimate(false);
@@ -1240,6 +1273,103 @@ const FocusAnimation = React.memo(({
     );
 });
 
+// Scroll and counting animations. Each shows its finished state under reduced motion.
+const stillWanted = () => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches);
+
+// scroll-words: the words light up one after another as the text travels up the screen.
+const ScrollWordsAnimation = React.memo(({ stringContent }) => {
+    const ref = useRef(null);
+    useScrollProgress(ref, { mode: 'through' });
+    const words = stringContent.split(/\s+/).filter(Boolean);
+    return (
+        <span ref={ref} className="typography-animation-scroll-words">
+            <span className="typography-animation-read">{stringContent}</span>
+            {words.map((word, index) => (
+                <span key={index} aria-hidden="true" className="typography-scroll-word" style={{ '--at': (index / Math.max(1, words.length)).toFixed(4) }}>{word} </span>
+            ))}
+        </span>
+    );
+});
+
+// rotate-words: the children are the fixed text; animationConfig.words take turns after it, typed in and taken out.
+const RotateWordsAnimation = React.memo(({ animConfig, shouldAnimate, children }) => {
+    const { typing, hold, block, plain } = animConfig;
+    const words = typeof animConfig.words === 'string' ? animConfig.words.split(',').map((word) => word.trim()).filter(Boolean) : animConfig.words || [];
+    const key = words.join('\u0000');
+    const [shown, setShown] = useState(() => (stillWanted() ? String(words[0] || '') : ''));
+    useEffect(() => {
+        const list = key ? key.split('\u0000') : [];
+        if (!list.length || stillWanted() || !shouldAnimate) return undefined;
+        let index = 0;
+        let text = '';
+        let removing = false;
+        let timer = null;
+        const step = () => {
+            const word = list[index];
+            if (!removing && text.length < word.length) {
+                text = word.slice(0, text.length + 1);
+                timer = setTimeout(step, typing);
+            } else if (!removing) {
+                removing = true;
+                timer = setTimeout(step, hold);
+            } else if (text.length > 0) {
+                text = text.slice(0, -1);
+                timer = setTimeout(step, typing / 2);
+            } else {
+                removing = false;
+                index = (index + 1) % list.length;
+                timer = setTimeout(step, typing * 4);
+            }
+            setShown(text);
+        };
+        timer = setTimeout(step, typing);
+        return () => clearTimeout(timer);
+    }, [key, typing, hold, shouldAnimate]);
+    const longest = words.reduce((most, word) => (word.length > most.length ? word : most), '');
+    return (
+        <>
+            {children}{children ? ' ' : ''}
+            <span className={`typography-animation-rotate ${block ? 'typography-animation-rotate-block' : ''} ${plain ? 'typography-animation-rotate-plain' : ''}`} aria-live="off">
+                <span className="typography-rotate-sizer" aria-hidden="true">{longest}</span>
+                <span className="typography-rotate-now" aria-hidden="true">{shown}<span className="typography-rotate-caret" /></span>
+                <span className="typography-animation-read">{words.join(', ')}</span>
+            </span>
+        </>
+    );
+});
+
+// count: a number that counts up to animationConfig.to (else the children) once it starts; `format` draws it.
+const CountAnimation = React.memo(({ animConfig, animationDelay, shouldAnimate, notifyAnimationComplete, children }) => {
+    const to = Number(animConfig.to ?? children) || 0;
+    const { duration, format } = animConfig;
+    const [value, setValue] = useState(() => (stillWanted() ? to : 0));
+    const done = useRef(notifyAnimationComplete);
+    done.current = notifyAnimationComplete;
+    useEffect(() => {
+        if (stillWanted()) {
+            setValue(to);
+            return undefined;
+        }
+        if (!shouldAnimate) return undefined;
+        let frame = 0;
+        const timer = setTimeout(() => {
+            const start = performance.now();
+            const tick = (now) => {
+                const progress = Math.min(1, (now - start) / duration);
+                setValue(to * (1 - (1 - progress) ** 3));
+                if (progress < 1) frame = requestAnimationFrame(tick);
+                else done.current?.();
+            };
+            frame = requestAnimationFrame(tick);
+        }, animationDelay);
+        return () => {
+            clearTimeout(timer);
+            cancelAnimationFrame(frame);
+        };
+    }, [to, duration, animationDelay, shouldAnimate]);
+    return <span className="typography-animation-count">{format(value)}</span>;
+});
+
 /**
  * Typography - Unified typography component for all text in the application
  * Simplified text component using size and weight props
@@ -1273,8 +1403,8 @@ export const Typography = ({
     rel, // Link relationship (e.g., 'noopener noreferrer' for external links)
     
     // Animation props
-    animation = 'none', // 'none', 'blur', 'decrypt', 'gradient', 'shiny', 'glitch', 'typewriter', 'fade', 'slide', 'circular', 'proximity', 'focus', 'scramble'
-    animateOn = 'mount', // 'mount', 'hover'
+    animation = 'none', // 'none', 'blur', 'decrypt', 'gradient', 'shiny', 'glitch', 'typewriter', 'fade', 'slide', 'circular', 'proximity', 'focus', 'scramble', 'scroll-words', 'rotate-words', 'count'
+    animateOn = 'mount', // 'mount', 'hover', 'view' (the first time it scrolls into view)
     animationDelay = 0, // Initial delay before animation starts (ms)
     animationDuration = 600, // Duration of animation (ms)
     animationStagger = 50, // Delay between characters/words (ms)
@@ -1378,6 +1508,9 @@ export const Typography = ({
 
     // Render appropriate animation based on animation prop
     const renderAnimatedContent = () => {
+        if (animation === 'count') return <CountAnimation {...animationProps} />;
+        if (animation === 'rotate-words') return <RotateWordsAnimation {...animationProps} />;
+        if (animation === 'scroll-words' && stringContent) return <ScrollWordsAnimation {...animationProps} />;
         if (animation === 'none' || !children) {
             return children;
         }

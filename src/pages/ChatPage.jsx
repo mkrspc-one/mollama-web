@@ -593,7 +593,7 @@ const BLOCK_SPEC = {
     ProgressBar: { props: ['value', 'max', 'label', 'showPercentage', 'color', 'size', 'striped', 'animated'], required: ['value'] },
     CircularProgress: { props: ['size', 'color'] },
     Data: { props: ['data', 'src', 'variant', 'fields'] },
-    Chart: { props: ['data', 'src', 'kind', 'x', 'y', 'series', 'title', 'unit', 'emphasis', 'height'] },
+    Chart: { props: ['data', 'src', 'kind', 'x', 'y', 'series', 'size', 'title', 'unit', 'emphasis', 'height'] },
     Flow: { props: ['content', 'height', 'arrange', 'minimap', 'background'] },
     TreeView: { props: ['items'], required: ['items'] },
     Image: { props: ['src', 'content', 'alt', 'width', 'height'] },
@@ -1274,7 +1274,7 @@ const renderBlock = (node, context, key, parent = null) => {
     }
     if (name === 'Data') return <Data key={key} size="sm" width="100%" variant={props.variant} data={props.data} fieldConfig={dataFields(props.fields)} />;
     if (name === 'Chart') {
-        const chart = (data) => <Chart key={key} data={data} kind={props.kind} x={isText(props.x) ? String(props.x) : undefined} y={isText(props.y) ? String(props.y).split(',').map((one) => one.trim()).filter(Boolean) : undefined} series={isText(props.series) ? String(props.series) : undefined} title={isText(props.title) ? String(props.title) : undefined} unit={isText(props.unit) ? String(props.unit) : ''} emphasis={isText(props.emphasis) ? String(props.emphasis) : undefined} height={Number(props.height) > 60 ? Math.min(800, Number(props.height)) : 220} />;
+        const chart = (data) => <Chart key={key} data={data} kind={props.kind} x={isText(props.x) ? String(props.x) : undefined} y={isText(props.y) ? String(props.y).split(',').map((one) => one.trim()).filter(Boolean) : undefined} series={isText(props.series) ? String(props.series) : undefined} size={isText(props.size) ? String(props.size) : undefined} title={isText(props.title) ? String(props.title) : undefined} unit={isText(props.unit) ? String(props.unit) : ''} emphasis={isText(props.emphasis) ? String(props.emphasis) : undefined} height={Number(props.height) > 60 ? Math.min(800, Number(props.height)) : 220} />;
         return props.src ? <WebFile key={key} address={props.src} kind="table">{(text) => chart(tableRows(text, props.src) || [])}</WebFile> : chart(props.data);
     }
     if (name === 'Flow') return <ChatFlow key={key} {...props} />;

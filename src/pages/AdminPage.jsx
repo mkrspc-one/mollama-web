@@ -12,6 +12,16 @@ import {
     ButtonGroup, Chart
 } from '@components/Components';
 
+// Sign-ups a day over the last 30 days, from the users overview.
+const SignupChart = ({ stats }) => {
+    const signups = (stats?.signups || []).map((entry) => ({ day: new Date(`${entry.day}T12:00:00Z`).toLocaleDateString(undefined, { month: 'short', day: 'numeric' }), signups: entry.count }));
+    if (!signups.length) return null;
+    return <Card padding="md" minWidth="0"><Chart data={signups} kind="line" x="day" y="signups" title="Sign-ups a day, last 30 days" height={200} /></Card>;
+};
+
+// How the requests ended, as shares of all requests.
+const statusRows = (stats) => (stats?.breakdowns?.statusCodes || []).map((stat) => ({ status: String(stat._id).replace(/^\dxx-/, ''), requests: stat.count }));
+
 // The server's traffic as charts: requests a day by how they ended, response time a day, and today hour by hour.
 const LogCharts = ({ stats }) => {
     const daily = stats?.trafficPatterns?.daily || [];
@@ -21,12 +31,17 @@ const LogCharts = ({ stats }) => {
     const outcomes = daily.map((day) => ({ day: shortDay(day.day), Answered: Math.max(0, day.requests - day.refused - day.errors), Refused: day.refused, 'Server errors': day.errors }));
     const speed = daily.filter((day) => day.requests > 0).map((day) => ({ day: shortDay(day.day), ms: day.avgResponseTime }));
     const byHour = new Map(hours.map((entry) => [Number(entry._id?.hour ?? entry._id), entry.count]));
+    const weekHours = stats?.trafficPatterns?.weekHours || [];
+    const weekGrid = weekHours.some((row) => row.total > 0) ? weekHours.map((row) => ({ day: row.day, ...Object.fromEntries(row.hours.map((count, hour) => [String(hour).padStart(2, '0'), count])) })) : [];
+    const histogram = (stats?.performance?.histogram || []).some((bucket) => bucket.count > 0) ? stats.performance.histogram.map((bucket) => ({ range: bucket.label, requests: bucket.count })) : [];
     const today = hours.length ? Array.from({ length: Math.max(new Date().getUTCHours(), ...byHour.keys()) + 1 }, (_, hour) => ({ hour: `${String(hour).padStart(2, '0')}:00`, requests: byHour.get(hour) || 0 })) : [];
     return (
         <Container layout="grid" columns="auto-lg" gap="md" padding="none" width="100%" align="stretch">
             {outcomes.length > 0 && <Card padding="md" minWidth="0"><Chart data={outcomes} kind="stacked" x="day" title="Requests a day, last 30 days" height={200} /></Card>}
             {speed.length > 1 && <Card padding="md" minWidth="0"><Chart data={speed} kind="line" x="day" y="ms" unit="ms" title="Average response time a day" height={200} /></Card>}
             {today.length > 0 && <Card padding="md" minWidth="0"><Chart data={today} kind="column" x="hour" y="requests" title="Requests today, by hour (UTC)" height={200} /></Card>}
+            {weekGrid.length > 0 && <Card padding="md" minWidth="0"><Chart data={weekGrid} kind="heatmap" x="day" title="Requests by weekday and hour (UTC), last 7 days" height={220} /></Card>}
+            {histogram.length > 0 && <Card padding="md" minWidth="0"><Chart data={histogram} kind="column" x="range" y="requests" title="Response times, last 7 days" height={220} /></Card>}
         </Container>
     );
 };
@@ -606,6 +621,7 @@ const AdminPage = () => {
                                 </Facts>
                             )}
                         </Container>
+                        <SignupChart stats={adminData.userStats} />
                         {adminData.users && Array.isArray(adminData.users) && adminData.users.length > 0 ? (
                             <Container layout="flex-column" gap="sm" padding="none" width="100%">
                                 <Typography as="h3" size="sm" weight="semibold">{`All users (${adminData.users.length})`}</Typography>
@@ -654,15 +670,8 @@ const AdminPage = () => {
                                     <MetricRow label="Requests a day" value={adminData.logStats.summary.dailyRequestRate?.toFixed(0)} />
                                 </Facts>
                             )}
-                            {adminData.logStats?.breakdowns?.statusCodes && (
-                                <Facts title="Status codes">
-                                    {adminData.logStats.breakdowns.statusCodes.map((stat, index) => (
-                                        <React.Fragment key={index}>
-                                            <MetricRow label={String(stat._id)} value={stat.count?.toLocaleString()} />
-                                            <ProgressBar value={stat.count} max={adminData.logStats.overview?.totalLogs || 1} color={String(stat._id).startsWith('4') ? 'warning' : String(stat._id).startsWith('5') ? 'error' : 'primary'} size="xs" width="100%" marginBottom="sm" />
-                                        </React.Fragment>
-                                    ))}
-                                </Facts>
+                            {statusRows(adminData.logStats).length > 0 && (
+                                <Card padding="md" minWidth="0"><Chart data={statusRows(adminData.logStats)} kind="donut" x="status" y="requests" title="Status codes" height={200} /></Card>
                             )}
                         </Container>
                         <LogCharts stats={adminData.logStats} />

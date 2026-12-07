@@ -383,3 +383,6 @@ body {
 
     pre, blockquote, table, figure, .docx-image-wrapper { page-break-inside: avoid; }
 }
+/* Selected text: the theme's primary colour behind it and that colour's readable ink on it, so a selection shows in every
+   theme (the browser's own blue vanished on Blueprint). */
+::selection { background-color: var(--primary-color); color: var(--primary-contrast-color, var(--background-color)); }

@@ -27,7 +27,7 @@ export {default as ProgressBar} from './ProgressBar';
 export {default as CircularProgress} from './CircularProgress';
 export {default as TreeView} from './TreeView';
 export {default as Chart, Stat, Meter, Sparkline, CHART_KINDS} from './Chart';
-export {default as ScrollScene, Reveal, SceneStep, SceneSteps, ScrollWords, ScrollZoom, Parallax, ScrollTrack, ScrollAway, ScrollRail, ScrollCount, RotatingWords, useScrollProgress, useScene} from './Scroll';
+export {default as ScrollScene, SceneStep, SceneSteps, ScrollZoom, Parallax, ScrollTrack, ScrollAway, ScrollRail, useScrollProgress, useScene} from './Scroll';
 export {default as Editor} from './Editor';
 export {default as Flow} from './Flow';
 export {default as Image} from './Image';

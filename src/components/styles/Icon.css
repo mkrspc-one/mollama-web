@@ -66,3 +66,35 @@
 .themed-icon.justify-self-end { justify-self: end; }
 .themed-icon.justify-self-center { justify-self: center; }
 .themed-icon.justify-self-stretch { justify-self: stretch; }
+
+/* ===== Duotone pack: the main tone and the second tone come from the theme, so both follow light and dark ===== */
+/* Pack icons. The default, used everywhere: lines in the theme's primary colour, a soft tint in its secondary.
+   A colour prop picks another pair the same way (the next brand colour round is the tint; a status colour takes its
+   accent). Buttons are the one override, because their background differs: at rest the lines take the button's label
+   colour, and on a filled button (solid, selected, floating) the lines take the page's background colour and the tint
+   is at full strength, so the icon reads on the fill in every theme. */
+.themed-icon.icon-pack { --dt-primary-color: var(--primary-color); --dt-secondary-color: var(--secondary-color); --dt-secondary-opacity: 0.4; overflow: visible; }
+.themed-icon.icon-pack.icon-primary { --dt-primary-color: var(--primary-color); --dt-secondary-color: var(--secondary-color); }
+.themed-icon.icon-pack.icon-secondary { --dt-primary-color: var(--secondary-color); --dt-secondary-color: var(--tertiary-color); }
+.themed-icon.icon-pack.icon-tertiary { --dt-primary-color: var(--tertiary-color); --dt-secondary-color: var(--primary-color); }
+.themed-icon.icon-pack.icon-success { --dt-primary-color: var(--success-color); --dt-secondary-color: var(--success-accent-color, var(--primary-color)); }
+.themed-icon.icon-pack.icon-warning { --dt-primary-color: var(--warning-color); --dt-secondary-color: var(--warning-accent-color, var(--primary-color)); }
+.themed-icon.icon-pack.icon-error { --dt-primary-color: var(--error-color); --dt-secondary-color: var(--error-accent-color, var(--primary-color)); }
+.themed-icon.icon-pack.icon-text { --dt-primary-color: var(--text-color); --dt-secondary-color: var(--primary-color); }
+.themed-icon.icon-pack.icon-neutral { --dt-primary-color: var(--neutral-color); --dt-secondary-color: var(--primary-color); }
+.themed-icon.icon-pack.icon-muted { --dt-primary-color: var(--text-muted); --dt-secondary-color: var(--primary-color); }
+
+/* 2. In a button at rest (and in inputs): the label colour, with the partner of the button's colour. */
+.button.themed-button .themed-icon.themed-icon.icon-pack,
+.input-icon .themed-icon.themed-icon.icon-pack,
+.input-password-toggle .themed-icon.themed-icon.icon-pack { --dt-primary-color: currentColor; --dt-secondary-color: var(--secondary-color); }
+.button.themed-button.themed-button-secondary .themed-icon.themed-icon.icon-pack { --dt-secondary-color: var(--tertiary-color); }
+.button.themed-button.themed-button-tertiary .themed-icon.themed-icon.icon-pack { --dt-secondary-color: var(--primary-color); }
+.button.themed-button.themed-button-success .themed-icon.themed-icon.icon-pack { --dt-secondary-color: var(--success-accent-color, var(--primary-color)); }
+.button.themed-button.themed-button-warning .themed-icon.themed-icon.icon-pack { --dt-secondary-color: var(--warning-accent-color, var(--primary-color)); }
+.button.themed-button.themed-button-error .themed-icon.themed-icon.icon-pack { --dt-secondary-color: var(--error-accent-color, var(--primary-color)); }
+
+/* 3. On a filled button: the page's background colour for the lines, the partner at full strength for the tint. */
+.button.themed-button.themed-button-variant-solid .themed-icon.themed-icon.icon-pack,
+.button.themed-button.selected .themed-icon.themed-icon.icon-pack,
+.floating-action-button.button.themed-button .themed-icon.themed-icon.icon-pack { --dt-primary-color: var(--background-color); --dt-light-opacity: 1; --dt-secondary-opacity: 1; }

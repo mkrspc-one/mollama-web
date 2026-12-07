@@ -85,3 +85,23 @@ span.chart-legend-item { cursor: default; }
 .chart-stat-delta.chart-bad { color: var(--error-color); }
 .chart-stat-note { font-size: var(--text-xxs, 0.7rem); color: var(--text-muted); }
 .chart-inside-dark { fill: #191919; }
+
+.chart-centred { display: flex; flex-direction: column; align-items: center; gap: var(--spacing-xs, 6px); }
+.chart-centre-value { fill: var(--text-color); font-size: 1.25rem; font-weight: 600; }
+.chart-cell { transition: filter 0.15s ease; }
+.chart-cell.chart-mark-on { stroke: var(--text-color); stroke-width: 1.5; }
+.chart-inside-ink { fill: var(--text-color); }
+.chart-note { font-size: var(--text-xxs, 0.7rem); color: var(--text-muted); font-variant-numeric: tabular-nums; }
+.chart-today { stroke: var(--warning-color); stroke-width: 1.5; }
+.chart-link { stroke: var(--text-muted); stroke-width: 2; stroke-linecap: round; }
+.chart-faded { opacity: 0.25; transition: opacity 0.15s ease; }
+.chart-box { fill: color-mix(in srgb, var(--mark) 22%, var(--chart-surface)); stroke: var(--mark); stroke-width: 1.5; }
+.chart-median { stroke: var(--mark); stroke-width: 3; }
+.chart-grid-shape { fill: none; stroke: var(--border-color); stroke-width: 1; opacity: 0.7; }
+.chart-shape { fill: var(--mark); fill-opacity: 0.12; stroke: var(--mark); stroke-width: 2; stroke-linejoin: round; }
+.chart-shape ~ .chart-dot, g .chart-dot { fill: var(--mark); }
+.chart-strong { fill: var(--text-color); font-weight: 600; }
+.chart-bubble { fill-opacity: 0.55; }
+.chart-multiples { display: grid; grid-template-columns: repeat(var(--columns, 2), minmax(0, 1fr)); gap: var(--spacing-md, 16px); width: 100%; }
+.chart-multiple { display: flex; flex-direction: column; gap: 2px; min-width: 0; }
+.chart-multiple-title { font-size: var(--text-xxs, 0.7rem); color: var(--text-color); font-weight: var(--font-weight-medium, 500); }

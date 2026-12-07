@@ -1,6 +1,6 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
 import { Navigate, useSearchParams } from 'react-router-dom';
-import { Page, Container, Card, Typography, Button, ButtonGroup, Badge, Icon, Input, Data, CircularProgress } from '@components/Components';
+import { Page, Container, Card, Typography, Button, ButtonGroup, Badge, Icon, Input, Data, CircularProgress, Chart } from '@components/Components';
 import { useNotification } from '@contexts/NotificationContext';
 import { useAuth } from '@contexts/AuthContext';
 import { useTheme } from '@contexts/ThemeContext';
@@ -10,6 +10,9 @@ import FONT_REGISTRY from '@styles/font.registry';
 const AMOUNTS = [1000, 2500, 5000, 10000];
 const KINDS = { topup: 'Payment', charge: 'Charge', hold: 'Set aside', refund: 'Refund', adjustment: 'Adjustment', dispute: 'Disputed' };
 const KIND_COLORS = { topup: 'success', charge: 'default', hold: 'warning', refund: 'secondary', adjustment: 'tertiary', dispute: 'error' };
+
+const RANGES = [30, 90, 365];
+const dollars = (cents) => Math.round(cents) / 100;
 
 const failText = (error, fallback) => error?.response?.data?.message || fallback;
 const closeGenie = () => document.querySelector('[data-genie-backdrop]')?.click();
@@ -41,6 +44,38 @@ const Ledger = ({ lines, more, onMore, genie }) => (lines.length === 0 ? (
         {more && <Button size="xs" variant="ghost" justifySelf="start" onClick={onMore}>Show earlier lines</Button>}
     </Container>
 ));
+
+const Charts = ({ refreshKey }) => {
+    const [days, setDays] = useState(30);
+    const [history, setHistory] = useState(null);
+
+    useEffect(() => {
+        let current = true;
+        billingService.getHistory(days).then((next) => { if (current) setHistory(next); }).catch(() => { if (current) setHistory(null); });
+        return () => { current = false; };
+    }, [days, refreshKey]);
+
+    const balance = (history?.series || []).map((day) => ({ day: day.day, credit: dollars(day.balance) }));
+    const where = (history?.where || []).map((part) => ({ what: part.reason, spent: dollars(part.cents) }));
+
+    return (
+        <Card layout="flex-column" gap="md" padding="lg" width="100%" hover={false}>
+            <Container layout="flex" justify="between" align="center" gap="md" padding="none" width="100%" wrap>
+                <Typography as="h2" size="md" weight="semibold" font="secondary">Your credit</Typography>
+                <ButtonGroup size="xs" justify="end" selectable={false}>
+                    {RANGES.map((value) => <Button key={value} size="xs" selected={days === value} onClick={() => setDays(value)}>{value} days</Button>)}
+                </ButtonGroup>
+            </Container>
+            {history && <Chart data={balance} kind="area" x="day" y="credit" unit="$" height={200} title={`Credit left at the end of each day, last ${days} days`} />}
+            {history && where.length > 0 && (
+                <Container layout="flex-column" gap="sm" padding="none" width="100%">
+                    <Typography as="h3" size="sm" weight="semibold">Where it went</Typography>
+                    <Chart data={where} kind="segmented" x="what" y="spent" unit="$" title={`Spent ${formatMoney(history.spent)} in the last ${days} days`} />
+                </Container>
+            )}
+        </Card>
+    );
+};
 
 const Totals = ({ balance, held }) => (
     <Container layout="flex" gap="xl" align="end" padding="none">
@@ -435,6 +470,7 @@ const BillingPage = () => {
                             </Typography>
                         )}
                     </Card>
+                    <Charts refreshKey={ledger.lines[0]?.id} />
                     <Card layout="flex-column" gap="md" padding="lg" width="100%" hover={false}>
                         <Typography as="h2" size="md" weight="semibold" font="secondary">Ledger</Typography>
                         <Ledger lines={ledger.lines} more={ledger.more} onMore={showEarlier} />

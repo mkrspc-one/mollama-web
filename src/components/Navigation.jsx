@@ -297,7 +297,7 @@ export const Navigation = ({
 
     const genieContent = (
         // The pages at the top left; the theme and signing out at the bottom right, however big the menu is made.
-        <Container layout="flex-column" gap="sm" padding="sm" width="100%" height="100%" overflow="auto" wrap={false}>
+        <Container className="nav-menu" layout="flex-column" gap="sm" padding="sm" width="100%" height="100%" overflow="auto" wrap={false}>
             {user && (
                 <Container layout="flex" justify="between" align="center" gap="sm" padding="none" width="100%" wrap={false}>
                     <Container layout="flex" align="center" gap="sm" padding="none" flexFill minWidth="0" wrap={false}>
