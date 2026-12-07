@@ -1666,6 +1666,17 @@ const reasonOf = (step) => {
     return said.length > 140 ? `${said.slice(0, 140)}…` : said;
 };
 const isSearchStep = (step) => step.tool === 'web_search' || step.tool === 'web_fetch';
+// A build reads as built only when its function worked and the thing was shown; one shown with faults says so.
+const BUILD_STEPS = new Set(['CadSmith build', 'CadSmith mechanism', 'Hairline build', 'Anatomy build', 'Algorithmic Art build', 'Visual Explainer render']);
+const buildState = (step) => {
+    if (!BUILD_STEPS.has(step.tool) || step.failed || step.answer == null) return null;
+    const head = String(step.answer).split('\n')[0];
+    if (/^Kept, not built yet/.test(head)) return 'kept';
+    if (/could not draw it/.test(head) || !/showed/.test(head)) return 'unshown';
+    return /still to fix/i.test(String(step.answer)) ? 'faults' : 'built';
+};
+const BUILD_TEXT = { built: 'Built and showed it', faults: 'Showed it with problems still to fix', unshown: 'Ran it, but nothing was shown', kept: 'Kept part of it, not built yet' };
+const BUILD_LOOK = { built: { icon: 'FiCheckCircle', color: 'success' }, faults: { icon: 'FiAlertTriangle', color: 'warning' }, unshown: { icon: 'FiAlertTriangle', color: 'warning' }, kept: { icon: 'FiTool', color: 'text' } };
 // A step still under way reads as something happening now; a finished one as something done.
 const stepText = (step, active = false) => {
     if (step.tool === 'Skill') {
@@ -1691,6 +1702,8 @@ const stepText = (step, active = false) => {
         if (['declined', 'unanswered'].includes(step.failed) && step.answer) return String(step.answer).split('\n')[0];
         if (['refused', 'declined', 'unanswered', 'stopped'].includes(step.failed)) return `Mollama did not run ${step.tool === 'Program' ? 'the program' : step.tool}: ${TOOL_FAILURES[step.failed]}`;
         if (step.failed) return `${step.tool === 'Program' ? 'The program did not work' : `Could not use ${step.tool}`}: ${reasonOf(step)}`;
+        const built = !active && buildState(step);
+        if (built) return `${step.tool}: ${BUILD_TEXT[built]}`;
         return active ? `Using ${step.tool}…` : `Used ${step.tool}`;
     }
     const what = step.tool === 'web_fetch' ? `read ${hostOf(step.input)}` : `search the web for “${step.input}”`;
@@ -1703,9 +1716,10 @@ const stepText = (step, active = false) => {
 const ToolStep = ({ step, text }) => {
     const [open, setOpen] = useState(false);
     const color = step.failed ? 'error' : 'muted';
+    const built = buildState(step);
     return (
         <Container layout="flex-column" gap="none" padding="none" width="100%">
-            <Button size="xs" variant="ghost" color={step.failed ? 'error' : 'primary'} onClick={() => setOpen((now) => !now)} title={open ? 'Hide what was sent and what came back' : 'Show what was sent and what came back'}>
+            <Button size="xs" variant="ghost" color={step.failed ? 'error' : built === 'faults' || built === 'unshown' ? 'warning' : 'primary'} onClick={() => setOpen((now) => !now)} title={open ? 'Hide what was sent and what came back' : 'Show what was sent and what came back'}>
                 {text}<Icon name={open ? 'FiChevronUp' : 'FiChevronDown'} size="xs" />
             </Button>
             {open && (
@@ -1734,7 +1748,7 @@ export const Steps = ({ steps, live = false }) => {
         <Fold icon={failed > 0 ? 'FiAlertTriangle' : 'FiTool'} label={label} startOpen={live}>
             {groups.map(({ step, text, times }, index) => (
                 <Container key={index} layout="flex" wrap={false} align="center" gap="xs" padding="none">
-                    <Icon name={step.failed ? 'FiAlertTriangle' : step.tool === 'Skill' || step.tool === 'Skill library' || step.tool === 'Skill file' ? 'FiZap' : !isSearchStep(step) ? 'FiTool' : step.tool === 'web_fetch' ? 'FiFileText' : 'FiSearch'} size="xs" color={step.failed ? 'error' : 'text'} />
+                    <Icon name={step.failed ? 'FiAlertTriangle' : buildState(step) ? BUILD_LOOK[buildState(step)].icon : step.tool === 'Skill' || step.tool === 'Skill library' || step.tool === 'Skill file' ? 'FiZap' : !isSearchStep(step) ? 'FiTool' : step.tool === 'web_fetch' ? 'FiFileText' : 'FiSearch'} size="xs" color={step.failed ? 'error' : buildState(step) ? BUILD_LOOK[buildState(step)].color : 'text'} />
                     {!isSearchStep(step)
                         ? <ToolStep step={step} text={times > 1 ? `${text} (${times} times)` : text} />
                         : step.failed
