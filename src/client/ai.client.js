@@ -271,6 +271,12 @@ export const toolService = {
     signIn: (id) => api.post(`/tools/servers/${id}/sign-in`, {})
 };
 
+// Folders on the person's own computers searched in chats, as each online desktop app last told the server.
+export const folderService = {
+    list: () => api.get('/local-folders'),
+    remove: (deviceId, key) => api.delete(`/local-folders/${deviceId}/${key}`)
+};
+
 // Training a model on one of a person's own computers.
 export const trainingService = {
     list: () => api.get('/trainings'),

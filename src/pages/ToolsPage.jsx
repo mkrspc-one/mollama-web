@@ -4,7 +4,7 @@ import remarkGfm from 'remark-gfm';
 import { useSearchParams } from 'react-router-dom';
 import { Page, Container, Card, Typography, Button, Badge, Divider, Icon, Input, Select, Genie, Pagination, CircularProgress } from '@components/Components';
 import { useNotification } from '@contexts/NotificationContext';
-import { toolService, skillService, deviceService, describeError, onReturn } from '../client/ai.client';
+import { toolService, skillService, deviceService, folderService, describeError, onReturn } from '../client/ai.client';
 
 const STALE_MS = 60 * 1000;
 // Each listed app's own logo, where the icon sets have one. The few without one get a plain icon for what they do.
@@ -523,11 +523,86 @@ const SkillsView = () => {
     );
 };
 
+// Folders on the person's own computers that chats search. The desktop app there picks, indexes and searches them for
+// free; the server only hears each folder's path and counts. One is added in the app on that computer.
+const FOLDER_STATES = { ready: ['success', 'Ready'], indexing: ['warning', 'Indexing'], waiting: ['default', 'Waiting'], failed: ['error', 'Failed'] };
+const FoldersView = ({ here }) => {
+    const { error: showError, confirm } = useNotification();
+    const bridge = window.desktop?.searchFolders || null;
+    const [listed, setListed] = useState(null);
+    const [failed, setFailed] = useState(false);
+    const [mine, setMine] = useState(null);
+    const load = useCallback(async () => {
+        setFailed(false);
+        try {
+            setListed(await folderService.list());
+        } catch {
+            setFailed(true);
+        }
+    }, []);
+    useEffect(() => {
+        load();
+        if (!bridge) return undefined;
+        bridge.list().then(setMine).catch(() => undefined);
+        return bridge.onChange(setMine);
+    }, [load]);
+    // This computer's own folders come from its app, which knows first; the others from the server.
+    const folders = [
+        ...(bridge && mine ? mine.map((folder) => ({ ...folder, deviceId: here, deviceName: 'This computer' })) : []),
+        ...(listed?.folders || []).filter((folder) => !(bridge && mine && folder.deviceId === here))
+    ];
+    const add = async () => {
+        const result = await bridge.add().catch(() => null);
+        if (result?.error) showError(result.error);
+        if (result?.folders) setMine(result.folders);
+    };
+    const remove = async (folder) => {
+        if (!await confirm(`Stop searching ${folder.path}? Its pieces are removed from that computer. The files stay as they are.`, { confirmLabel: 'Stop searching', color: 'error' })) return;
+        try {
+            if (bridge && folder.deviceId === here) setMine(await bridge.remove(folder.key));
+            else await folderService.remove(folder.deviceId, folder.key);
+            load();
+        } catch (error) {
+            showError(describeError(error, 'This folder could not be removed. Its computer may be offline.'));
+        }
+    };
+    return (
+        <Section
+            title="Searched folders"
+            note="Models search these in every chat and name the file a passage comes from. The Mollama desktop app indexes and searches them on that computer, for free. Only the passages a reply needs leave it, and only while it is online."
+            aside={bridge && here ? <Button size="sm" color="secondary" variant="solid" onClick={add}><Icon name="FiFolderPlus" />Add a folder</Button> : null}
+        >
+            {!bridge && <ListState>A folder is added from the Mollama desktop app on the computer that holds it. Open this page there.</ListState>}
+            {bridge && !here && <ListState>Sign in on this computer first, so it is linked to your account.</ListState>}
+            {listed === null && !failed && <ListState loading>Loading your folders…</ListState>}
+            {failed && <ListState failed action={<Button size="sm" onClick={load}>Try again</Button>}>Your folders could not be loaded. Check your connection, then try again.</ListState>}
+            {listed && folders.length === 0 && <ListState>No folders yet. Folders on computers that are offline are not listed.</ListState>}
+            <Container layout="grid" columns="auto" gap="md" padding="none" width="100%">
+                {folders.map((folder) => {
+                    const [color, label] = FOLDER_STATES[folder.state] || FOLDER_STATES.ready;
+                    return (
+                        <ItemCard
+                            key={`${folder.deviceId}:${folder.key}`}
+                            icon="FiFolder"
+                            name={folder.path}
+                            badge={<Badge size="xs" color={color}>{label}</Badge>}
+                            note={<Typography as="p" size="xxs" color="muted">{folder.deviceName}</Typography>}
+                            actions={<Button size="xs" onClick={() => remove(folder)}><Icon name="FiTrash2" />Remove</Button>}
+                        >
+                            <Typography as="p" size="xxs" color="muted">{`${folder.files} ${folder.files === 1 ? 'file' : 'files'}, ${folder.pieces} ${folder.pieces === 1 ? 'piece' : 'pieces'}${folder.problem === 'full' ? '. Full: the newest files were left out.' : ''}`}</Typography>
+                        </ItemCard>
+                    );
+                })}
+            </Container>
+        </Section>
+    );
+};
+
 const ToolsPage = () => {
     const { success, error: showError, confirm } = useNotification();
     const [params, setParams] = useSearchParams();
     // The view is in the address, left out on the first one, so Back returns to the previous tab.
-    const view = ['local', 'skills'].includes(params.get('view')) ? params.get('view') : 'remote';
+    const view = ['local', 'skills', 'folders'].includes(params.get('view')) ? params.get('view') : 'remote';
     const [servers, setServers] = useState(null);
     const [devices, setDevices] = useState([]);
     const [apps, setApps] = useState([]);
@@ -715,7 +790,9 @@ const ToolsPage = () => {
         .sort((a, b) => Number(b.state.ready) - Number(a.state.ready) || Number(Boolean(a.state.unavailable)) - Number(Boolean(b.state.unavailable)));
     const canAddLocal = Boolean(localBridge && here);
 
-    const lead = view === 'skills'
+    const lead = view === 'folders'
+        ? 'Folders on your own computers that models can search in chats. They stay on that computer: the Mollama desktop app indexes and searches them there, for free.'
+        : view === 'skills'
         ? 'Instructions that teach a model how to do a kind of work. Read them here, add your own, and turn them on in a chat.'
         : view === 'remote'
             ? 'Apps that live online. Mollama connects to them from its own server, so they work from any of your devices at any time.'
@@ -730,7 +807,8 @@ const ToolsPage = () => {
     const sections = [
         ['remote', `Remote${remotes.length > 0 ? ` (${remotes.length})` : ''}`, 'FiGlobe', 'Apps that live online'],
         ['local', `Local${locals.length > 0 ? ` (${locals.length})` : ''}`, 'FiMonitor', 'Apps on your own computer'],
-        ['skills', 'Skills', 'FiZap', 'Instructions that teach a model a kind of work']
+        ['skills', 'Skills', 'FiZap', 'Instructions that teach a model a kind of work'],
+        ['folders', 'Folders', 'FiFolder', 'Folders on your computers that chats search']
     ];
     const current = sections.find(([id]) => id === view) || sections[0];
 
@@ -748,8 +826,9 @@ const ToolsPage = () => {
             <Typography as="h2" size="md" weight="semibold" font="secondary">{current[1]}</Typography>
 
             {view === 'skills' && <SkillsView />}
-            {servers === null && !failed && view !== 'skills' && <ListState loading>Loading your tools…</ListState>}
-            {failed && view !== 'skills' && <ListState failed action={<Button size="sm" onClick={load}>Try again</Button>}>Your tools could not be loaded. Check your connection, then try again.</ListState>}
+            {view === 'folders' && <FoldersView here={here} />}
+            {servers === null && !failed && !['skills', 'folders'].includes(view) && <ListState loading>Loading your tools…</ListState>}
+            {failed && !['skills', 'folders'].includes(view) && <ListState failed action={<Button size="sm" onClick={load}>Try again</Button>}>Your tools could not be loaded. Check your connection, then try again.</ListState>}
 
             {servers && view === 'remote' && (
                 <Container layout="flex-column" gap="3xl" padding="none" width="100%">
