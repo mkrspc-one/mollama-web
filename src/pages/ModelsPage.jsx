@@ -1282,6 +1282,10 @@ const DownloadsPanel = ({ jobs, canManage, onResume, onPause, onCancel }) => {
 // on Hugging Face. The desktop app on that computer does the work, and the result becomes one of its models.
 const TRAIN_LIVE = ['queued', 'setting-up', 'scoring', 'training', 'saving'];
 const TRAIN_STATUS = { queued: ['Waiting', 'default'], 'setting-up': ['Setting up', 'primary'], scoring: ['Asking the model', 'primary'], training: ['Training', 'primary'], saving: ['Saving', 'primary'], done: ['Trained', 'success'], failed: ['Failed', 'error'], stopped: ['Stopped', 'default'] };
+// Stage 6B's scores beside each model: a badge for the overall score and one line of the kinds of work.
+const SCORE_NAMES = { skills: 'Skills', functions: 'Functions', instructions: 'Instructions', people: 'People', explaining: 'Explaining', honesty: 'Honesty', builds: 'Builds', planning: 'Planning', reviewing: 'Reviewing' };
+const scoreLine = (scores) => `${Object.entries(scores.kinds).filter(([kind]) => SCORE_NAMES[kind]).map(([kind, value]) => `${SCORE_NAMES[kind]} ${(scores.guessed || []).includes(kind) ? '~' : ''}${value}`).join(' · ')} · ${scores.estimated ? `estimated from ${scores.from.slice(0, 3).join(', ') || 'similar models'}` : `Mollama's benchmarks${scores.date ? `, ${scores.date}` : ''}${(scores.guessed || []).length ? ' (~ estimated)' : ''}`}`;
+const scoreTitle = (scores) => (scores.estimated ? 'Not measured yet: estimated from models of the same family and size, out of 100.' : 'How it did in Mollama\'s own benchmarks, out of 100: the average of the kinds of work below.');
 const TRAIN_VERDICTS = {
     ready: ['Can be trained here', 'success'], card: ['Needs a larger graphics card', 'warning'], memory: ['Needs more memory', 'warning'], place: ['This computer is not ready', 'warning'],
     terms: ['Its makers ask for a sign-up first', 'default'], kind: ['Not supported yet', 'default'], origin: ['Original not found', 'default'], other: ['Cannot be trained', 'default']
@@ -1518,12 +1522,14 @@ export const TrainTab = ({ device }) => {
                                     <Container layout="flex" align="center" gap="sm" padding="none" minWidth="0">
                                         <Typography as="h3" size="sm" weight="semibold" truncate>{model.name}</Typography>
                                         <Badge size="xs" color={color}>{label}</Badge>
+                                        {Number.isFinite(model.scores?.overall) && <Badge size="xs" color={model.scores.overall >= 85 ? 'success' : model.scores.overall >= 65 ? 'default' : 'warning'} title={scoreTitle(model.scores)}>{model.scores.estimated ? 'About ' : 'Score '}{model.scores.overall}</Badge>}
                                     </Container>
                                     {model.state === 'ready' && <Button size="xs" color="primary" onClick={() => pick(model.source, model.name.split(':')[0])}>Train this</Button>}
                                 </Container>
                                 <Typography as="p" size="xxs" color="muted">
                                     {gb(model.sizeMb)} on this computer{model.parameters ? ` · ${(model.parameters / 1e9).toFixed(1)}B parameters` : ''}{model.source ? ` · trained from its makers' original, ${model.source}` : ''}{model.state === 'ready' && model.needs ? ` (${gb(model.needs.downloadMb)} more to download)` : ''}
                                 </Typography>
+                                {model.scores && <Typography as="p" size="xxs" color="muted">{scoreLine(model.scores)}</Typography>}
                                 {model.reason && <Typography as="p" size="xs">{model.reason}</Typography>}
                                 {model.state === 'card' && <Typography as="p" size="xs" color="muted">A rented graphics card with about {gb(model.cardMb)} would train it. Renting one for a run is coming to Mollama.</Typography>}
                             </Card>
