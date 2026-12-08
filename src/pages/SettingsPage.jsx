@@ -995,7 +995,8 @@ const AppearanceTab = ({ user }) => {
 const INSTALL_PARTS = [
     ['ollama', 'Ollama', 'Runs the models. Switched off, Mollama does not install it; one already installed is left as it is.'],
     ['pooling', 'Pooling (llama.cpp)', 'Lets this computer share one model with your others. Switched off, it is removed.'],
-    ['training', 'Training kit', 'Python, PyTorch and Soup, about 5 GB, for teaching a model on this computer. Switched off, it is removed.']
+    ['training', 'Training kit', 'Python, PyTorch and Soup, about 5 GB, for teaching a model on this computer. Switched off, it is removed.'],
+    ['specialists', 'Picture and 3D specialists', 'SD-Turbo and TripoSR with their own Python, about 8 GB, for making pictures and 3D models on this computer. Switched off, it is not installed.']
 ];
 const ALLOWANCE_PARTS = [
     ['save', 'Keep what a model makes in my files', 'Files a reply makes are saved to your FilesystemOne folder at once, without the Save button.'],
@@ -1007,6 +1008,7 @@ const installLine = (part, installed) => {
     const now = installed[part] || {};
     if (part === 'ollama') return now.running ? 'Installed and running.' : now.installed ? 'Installed, not running.' : now.installer ? 'Not installed. Installed when needed.' : 'Not installed. This system installs Ollama with a command from ollama.com.';
     if (part === 'training' && now.supported === false) return now.detail || 'Training is not possible on this computer.';
+    if (part === 'specialists' && now.supported === false) return now.detail || 'Pictures and 3D models need an NVIDIA graphics card.';
     return now.ready ? `Installed, ${now.mb >= 1024 ? `${(now.mb / 1024).toFixed(1)} GB` : `${now.mb} MB`}.` : 'Not installed. Installed when needed.';
 };
 const InstallsTab = () => {

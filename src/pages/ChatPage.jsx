@@ -567,6 +567,9 @@ const CodeBlock = ({ children }) => {
 };
 
 const BlockContext = React.createContext({ send: null, live: false });
+// The file offers of one reply tied to what it shows (a kept picture or model), by the shown thing's address.
+const ShownOffers = React.createContext({ chatId: null, byAsset: {} });
+const shownOffersOf = (steps) => Object.fromEntries((steps || []).map((step) => step.save).filter((save) => save?.shows).map((save) => [String(save.shows), save]));
 
 const BLOCK_COMPONENTS = {
     Container, Card, Typography, Button, ButtonGroup, FloatingActionButton, Badge, Divider, Icon, ProgressBar,
@@ -1038,6 +1041,73 @@ const WebFile = ({ address, kind, children }) => {
 // An object the server made for this chat (a GLB with its colours and textures), kept with the chat and read with the
 // person's own sign-in.
 const CHAT_ASSET = /^\/api\/v1\/chats\/[a-f0-9]{24}\/assets\/[a-f0-9]{24}$/;
+const KeptActions = ({ src, blob, fileName }) => {
+    const { chatId, byAsset } = useContext(ShownOffers);
+    const { success, error: notifyError } = useNotification();
+    const save = byAsset[String(src).split('/').pop()] || null;
+    const [state, setState] = useState(save?.state || null);
+    const fetchOne = async (index, name) => {
+        try {
+            const data = await chatService.saveFile(chatId, save.id, index);
+            const address = URL.createObjectURL(data);
+            Object.assign(document.createElement('a'), { href: address, download: name }).click();
+            setTimeout(() => URL.revokeObjectURL(address), 60000);
+        } catch {
+            notifyError('That file is no longer kept. Ask for it again.');
+        }
+    };
+    const own = () => {
+        const address = URL.createObjectURL(blob);
+        Object.assign(document.createElement('a'), { href: address, download: fileName }).click();
+        setTimeout(() => URL.revokeObjectURL(address), 60000);
+    };
+    const answer = async (choice) => {
+        setState('sending');
+        try {
+            const result = await chatService.answerSave(chatId, save.id, choice);
+            setState(result.state);
+            if (result.state === 'saved') success(`Saved in ${save.folder}.`);
+        } catch (error) {
+            setState(error?.response?.status === 404 ? 'gone' : 'waiting');
+            notifyError(describeError(error, 'It could not be saved. Try again.'));
+        }
+    };
+    const files = save && state !== 'gone' ? save.names.map((path, index) => [String(path).split('/').pop(), index]) : [];
+    return (
+        <Container layout="flex" align="center" gap="xs" padding="none" width="100%" wrap>
+            {save?.by && <Typography size="xxs" color="muted">{save.by}</Typography>}
+            <Container layout="flex" align="center" gap="xs" padding="none" justify="end" flexFill wrap>
+                {files.length
+                    ? files.map(([name, index]) => <Button key={name} size="xxs" variant="ghost" title={`Download ${name}`} onClick={() => fetchOne(index, name)}><Icon name="FiDownload" size="xxs" />{`.${name.split('.').pop()}`}</Button>)
+                    : <Button size="xxs" variant="ghost" title={`Download ${fileName}`} onClick={own}><Icon name="FiDownload" size="xxs" />{`.${String(fileName).split('.').pop()}`}</Button>}
+                {state === 'waiting' || state === 'sending' ? (
+                    <>
+                        <Button size="xxs" color="primary" variant="solid" disabled={state === 'sending'} onClick={() => answer('save')}><Icon name="FiHardDrive" size="xxs" />Save</Button>
+                        <Button size="xxs" variant="ghost" disabled={state === 'sending'} onClick={() => answer('always')}>Always</Button>
+                        <Button size="xxs" variant="ghost" color="error" disabled={state === 'sending'} onClick={() => answer('no')}>Discard</Button>
+                    </>
+                ) : state === 'saved' ? <Typography size="xxs" color="muted">{`Saved in ${save.folder}`}</Typography> : null}
+            </Container>
+        </Container>
+    );
+};
+const ChatAssetPicture = ({ src, alt }) => {
+    const [blob, setBlob] = useState(null);
+    const [failed, setFailed] = useState(false);
+    useEffect(() => {
+        let live = true;
+        chatService.asset(src).then((data) => { if (live) setBlob(data); }, () => { if (live) setFailed(true); });
+        return () => { live = false; };
+    }, [src]);
+    if (failed) return <Typography size="xs" color="muted">This picture is no longer kept with the chat.</Typography>;
+    if (!blob) return <Typography size="xxs" color="muted">Loading the picture…</Typography>;
+    return (
+        <Container layout="flex-column" gap="xs" padding="none" width="100%">
+            <BlobAddress blob={blob}>{(url) => <Image src={url} alt={alt} maxWidth="100%" allowDownload={false} />}</BlobAddress>
+            <KeptActions src={src} blob={blob} fileName={`${String(alt || 'picture').slice(0, 40).replace(/[^\w-]+/g, '-')}.png`} />
+        </Container>
+    );
+};
 const ChatAssetModel = ({ src, format, rest }) => {
     const [blob, setBlob] = useState(null);
     const [failed, setFailed] = useState(false);
@@ -1049,17 +1119,10 @@ const ChatAssetModel = ({ src, format, rest }) => {
     if (failed) return <Typography size="xs" color="muted">This object is no longer kept with the chat.</Typography>;
     if (!blob) return <Typography size="xs" color="muted">Loading the object…</Typography>;
     const name = String(rest?.fileName || `model.${format || 'glb'}`);
-    const download = () => {
-        const address = URL.createObjectURL(blob);
-        Object.assign(document.createElement('a'), { href: address, download: name }).click();
-        setTimeout(() => URL.revokeObjectURL(address), 60000);
-    };
     return (
         <Container layout="flex-column" gap="xs" padding="none" width="100%">
-            <Container layout="flex" justify="end" padding="none" width="100%">
-                <Button size="xxs" variant="ghost" title={`Download ${name}`} onClick={download}><Icon name="FiDownload" size="xs" />{name}</Button>
-            </Container>
             <BlobAddress blob={blob}>{(url) => <Model3D src={url} format={format} height="420px" {...rest} />}</BlobAddress>
+            <KeptActions src={src} blob={blob} fileName={name} />
         </Container>
     );
 };
@@ -1324,8 +1387,10 @@ const renderBlock = (node, context, key, parent = null) => {
     if (name === 'Input') return <LocalField key={key} Component={Input} size="sm" {...props} />;
     if (name === 'Select') return <LocalField key={key} Component={Select} size="sm" {...props} options={props.options || []} />;
     if (name === 'Switch') return <LocalSwitch key={key} {...props} />;
+    // A picture kept with the chat (the picture specialist's), fetched with the person's own sign-in.
+    if (name === 'Image' && CHAT_ASSET.test(String(props.src || ''))) return <ChatAssetPicture key={key} src={String(props.src)} alt={props.alt} />;
     if (name === 'Model3D' && CHAT_ASSET.test(String(props.src || ''))) {
-        const { src, content: _content, format, fileName: _fileName, ...rest } = props;
+        const { src, content: _content, format, ...rest } = props;
         return <ChatAssetModel key={key} src={src} format={String(format || 'glb')} rest={rest} />;
     }
     if (name === 'Model3D' && props.src) {
@@ -1968,7 +2033,7 @@ const SaveOffers = ({ steps, chatId, shownIn = '' }) => {
     const { success, error: notifyError } = useNotification();
     const [states, setStates] = useState({});
     const [shown, setShown] = useState({});
-    const offers = (steps || []).map((step) => step.save).filter(Boolean);
+    const offers = (steps || []).map((step) => step.save).filter((save) => save && !(save.shows && String(shownIn).includes(`/assets/${save.shows}`)));
     const stateOf = (save) => states[save.id] || save.state;
     const keptOf = (save) => states[`${save.id}:kept`] ?? save.kept ?? stateOf(save) === 'waiting';
     // Every file of the reply, the latest of each name kept; then grouped into one card for each thing made.
@@ -2023,7 +2088,7 @@ const SaveOffers = ({ steps, chatId, shownIn = '' }) => {
                 const lead = group.files[0];
                 const kept = group.files.some((file) => keptOf(file.save) && stateOf(file.save) !== 'gone');
                 // A reply that already shows a model in its text is not shown it again here: its card keeps the downloads.
-                const again = viewOf(lead.name) === '3d' && /<Model3D\b/.test(String(shownIn));
+                const again = (viewOf(lead.name) === '3d' && /<Model3D\b/.test(String(shownIn))) || (viewOf(lead.name) === 'image' && /<Image\b[^>]*src="\/api\/v1\/chats\//.test(String(shownIn)));
                 const open = shown[group.stem] ?? !again;
                 return (
                     <Card key={group.stem} layout="flex-column" gap="xs" padding="sm" width="100%">
@@ -2257,7 +2322,7 @@ const Message = ({ message, chatId, isLast, busy, onRegenerate, onEdit }) => {
                         </Button>
                     </Container>
                 </Container>
-            ) : mine ? <PlainText text={message.content} /> : message.content && <UnverifiedAddresses.Provider value={(address) => (message.unverified || []).includes(address)}><Markdown text={message.content} /></UnverifiedAddresses.Provider>}
+            ) : mine ? <PlainText text={message.content} /> : message.content && <UnverifiedAddresses.Provider value={(address) => (message.unverified || []).includes(address)}><ShownOffers.Provider value={{ chatId, byAsset: shownOffersOf(message.steps) }}><Markdown text={message.content} /></ShownOffers.Provider></UnverifiedAddresses.Provider>}
             {message.error && <Notice icon="FiAlertCircle" tone="error" detail={message.error.detail ? `What the computer said: ${message.error.detail}` : null}>{message.error.message} {message.error.action}</Notice>}
             {message.stopped && <Notice icon="FiSquare">Stopped before it finished.</Notice>}
         </>
@@ -3640,9 +3705,12 @@ const ChatPage = () => {
                         {specialistTools.length > 0 && <Typography size="xs" weight="semibold">Specialists</Typography>}
                         {specialistTools.map((tool) => (
                         <Container key={tool.id} layout="flex" wrap={false} align="center" justify="between" gap="xs" padding="none" width="100%" title={tool.description}>
-                            <Typography size="xs" truncate>{tool.name}</Typography>
+                            <Container layout="flex-column" gap="none" padding="none" flexFill minWidth="0">
+                                <Typography size="xs" truncate>{tool.name}</Typography>
+                                {tool.media && <Typography size="xxs" color="muted" truncate>{`${tool.engine}${tool.runsOn?.length ? ` · ${tool.runsOn.join(', ')}` : ' · needs the desktop app on a computer with an NVIDIA card'}`}</Typography>}
+                            </Container>
                             <Container layout="flex" align="center" gap="xs" padding="none">
-                                {activeTools.includes(tool.id) && <SpecialistChooser tool={tool} pick={typeof specialistPicks[tool.id] === 'string' ? (specialistPicks[tool.id] ? { model: specialistPicks[tool.id] } : null) : specialistPicks[tool.id]} onPick={(pick) => pickSpecialist(tool.id, pick)} />}
+                                {!tool.media && <SpecialistChooser tool={tool} pick={typeof specialistPicks[tool.id] === 'string' ? (specialistPicks[tool.id] ? { model: specialistPicks[tool.id] } : null) : specialistPicks[tool.id]} onPick={(pick) => pickSpecialist(tool.id, pick)} />}
                                 <Switch size="xs" checked={activeTools.includes(tool.id)} disabled={!modelUsesTools} onChange={() => toggleTool(tool.id)} aria-label={tool.name} />
                             </Container>
                         </Container>
