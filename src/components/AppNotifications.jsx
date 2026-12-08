@@ -10,12 +10,19 @@ import Container from './Container';
 import Icon from './Icon';
 import Typography from './Typography';
 
+// Where a notice points: the page it names, which is only ever a page of this app, or the Models page for a download.
+const whereOf = (notice) => {
+    if (typeof notice.path === 'string' && /^\/(?!\/)/.test(notice.path)) return notice.path;
+    return String(notice.type || '').startsWith('download:') ? '/models' : null;
+};
+
 /**
  * The only place notices about what the server did are raised: every one comes
  * from a WebSocket event, so the same thing can never be announced twice.
  */
 const AppNotifications = () => {
     const { user } = useAuth();
+    const navigate = useNavigate();
     const { success, info, warning, error } = useNotification();
     const userId = user?.id || user?._id;
 
@@ -29,9 +36,14 @@ const AppNotifications = () => {
             if (!data.message) return;
             // Nothing is said about the page the person is looking at, query and all (an Arena project is /arena?project=...).
             if (data.path && [window.location.pathname, window.location.pathname + window.location.search].includes(data.path)) return;
-            (show[data.level] || info)(data.message, data.title ? { title: data.title } : {});
+            // A notice about a page of the app (a chat whose reply is ready, a finished download) opens it from the notice itself.
+            const where = whereOf(data);
+            (show[data.level] || info)(data.message, {
+                ...(data.title ? { title: data.title } : {}),
+                ...(where ? { timed: true, actions: [{ label: 'Open', onClick: () => navigate(where) }, { label: 'Dismiss', color: 'secondary' }] } : {})
+            });
         });
-    }, [userId, success, info, warning, error]);
+    }, [userId, success, info, warning, error, navigate]);
 
     return null;
 };
@@ -58,6 +70,7 @@ const timeAgo = (date) => {
  * subscribe(callback) should call back when a new notice arrives and return a cleanup function.
  */
 export const NotificationsCard = ({ subscribe = null }) => {
+    const navigate = useNavigate();
     const [list, setList] = useState(null);
     const [unread, setUnread] = useState(0);
     const subscribeRef = useRef(subscribe);
@@ -112,6 +125,11 @@ export const NotificationsCard = ({ subscribe = null }) => {
                                 <Typography size="xs">{notice.message}</Typography>
                                 <Typography size="xxs" color="muted">{new Date(notice.createdAt).toLocaleString()}{notice.read ? '' : ' · not read'}</Typography>
                             </Container>
+                            {whereOf(notice) && (
+                                <Button size="xxs" variant="ghost" title="Open what this is about" aria-label={`Open: ${notice.message}`} onClick={() => { if (!notice.read) act(appService.markNotificationsRead(notice.id)); navigate(whereOf(notice)); }}>
+                                    <Icon name="FiArrowRight" />Open
+                                </Button>
+                            )}
                             {!notice.read && (
                                 <Button size="xxs" variant="ghost" title="Mark as read" aria-label="Mark as read" onClick={() => act(appService.markNotificationsRead(notice.id))}>
                                     <Icon name="FiCheck" />
@@ -153,12 +171,6 @@ export const NotificationsCard = ({ subscribe = null }) => {
             })}
         </Card>
     );
-};
-
-// Where a notice points: the page it names, which is only ever a page of this app, or the Models page for a download.
-const whereOf = (notice) => {
-    if (typeof notice.path === 'string' && /^\/(?!\/)/.test(notice.path)) return notice.path;
-    return String(notice.type || '').startsWith('download:') ? '/models' : null;
 };
 
 /**

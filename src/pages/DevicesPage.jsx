@@ -1345,7 +1345,7 @@ const DeviceCard = ({ device, canManage, onChanged, onRemove, onPause, here, onS
 
     const change = (field) => (event) => setForm((current) => ({ ...current, [field]: event.target.value }));
 
-    const hasFoot = device.kind !== 'local' || (here && device.online && !device.paused && !ollama.available) || (canManage && !editing);
+    const hasFoot = (device.kind !== 'local' && !device.shared) || (here && device.online && !device.paused && !ollama.available) || (canManage && !editing);
 
     return (
         <Card layout="flex-column" gap="md" padding="lg" width="100%" minWidth="0" hover={false}>
@@ -1359,13 +1359,15 @@ const DeviceCard = ({ device, canManage, onChanged, onRemove, onPause, here, onS
                     </Badge>
                 )}
                 {device.edited && <Badge size="xs" color="warning">Corrected by hand</Badge>}
+                {device.shared && <Badge size="xs" color="primary">{`Shared by ${device.owner}`}</Badge>}
+                {device.sharedWith?.length > 0 && <Badge size="xs" color="default">{`Shared with ${device.sharedWith.length}`}</Badge>}
                 {rental && <Badge size="xs" color={rental.state === 'running' ? 'primary' : 'warning'}>{RENTAL_STATES[rental.state] || 'Rented'}</Badge>}
             </Container>
             <Typography size="xxs" color="muted">
-                {rental ? rentalNote(rental) : device.kind === 'local' ? 'The computer Mollama is running on.' : 'Linked through the Mollama desktop app.'}
-                {!rental && !device.online && ' Open the Mollama desktop app on it to bring it online, or remove it if that computer is no longer yours to use.'}
-                {device.paused && ' Paused: it stays connected but is given no work, and its models are out of memory, until you resume it.'}
-                {device.online && !device.paused && !ollama.available && (here ? ' Ollama is not running here. Set up Ollama installs it if needed and starts it.' : ' Start Ollama on that computer, or open Mollama on it and choose Set up Ollama.')}
+                {rental ? rentalNote(rental) : device.kind === 'local' ? 'The computer Mollama is running on.' : device.shared ? `${device.owner} shares it with you: you can chat on its models, and only they can change it.` : 'Linked through the Mollama desktop app.'}
+                {!rental && !device.shared && !device.online && ' Open the Mollama desktop app on it to bring it online, or remove it if that computer is no longer yours to use.'}
+                {device.paused && (device.shared ? ' Paused by its owner: it takes no work until they resume it.' : ' Paused: it stays connected but is given no work, and its models are out of memory, until you resume it.')}
+                {device.online && !device.paused && !ollama.available && !device.shared && (here ? ' Ollama is not running here. Set up Ollama installs it if needed and starts it.' : ' Start Ollama on that computer, or open Mollama on it and choose Set up Ollama.')}
             </Typography>
 
             {!editing && rental?.state === 'starting' && (
@@ -1449,12 +1451,12 @@ const DeviceCard = ({ device, canManage, onChanged, onRemove, onPause, here, onS
                             </>
                         )}
                         {here && device.online && !device.paused && !ollama.available && <Button size="xs" variant="ghost" onClick={onSetUp}>Set up Ollama</Button>}
-                        {device.kind !== 'local' && (device.online || device.paused) && (
+                        {device.kind !== 'local' && !device.shared && (device.online || device.paused) && (
                             <Button size="xs" variant="ghost" onClick={() => onPause(device)}>
                                 <Icon name={device.paused ? 'FiPlay' : 'FiPause'} />{device.paused ? 'Resume' : 'Pause'}
                             </Button>
                         )}
-                        {device.kind !== 'local' && !here && !rental && <Button size="xs" variant="ghost" color="error" onClick={() => onRemove(device)}><Icon name="FiTrash2" />Remove</Button>}
+                        {device.kind !== 'local' && !device.shared && !here && !rental && <Button size="xs" variant="ghost" color="error" onClick={() => onRemove(device)}><Icon name="FiTrash2" />Remove</Button>}
                         {rental && rental.state !== 'ending' && (
                             <Button size="xs" variant="ghost" genie={{ trigger: 'click', variant: 'popover', width: '360px', padding: 'lg', content: <ExtendRental rental={rental} onExtended={onExtended} /> }}>
                                 <Icon name="FiClock" />Extend
@@ -1465,6 +1467,114 @@ const DeviceCard = ({ device, canManage, onChanged, onRemove, onPause, here, onS
                 </>
             )}
         </Card>
+    );
+};
+
+// One of the person's own computers and who may chat on it.
+const ShareCard = ({ device, onChanged }) => {
+    const { success, error: notifyError, confirm } = useNotification();
+    const [name, setName] = useState('');
+    const [busy, setBusy] = useState(false);
+    const people = device.sharedWith || [];
+
+    const add = async () => {
+        const typed = name.trim();
+        if (!typed) return;
+        setBusy(true);
+        try {
+            const answer = await deviceService.share(device.id, typed);
+            success(answer.message || `${device.name} is shared.`);
+            setName('');
+            onChanged();
+        } catch (error) {
+            notifyError(describeError(error, 'The computer could not be shared.'));
+        } finally {
+            setBusy(false);
+        }
+    };
+    const remove = async (person) => {
+        if (!(await confirm(`Stop sharing ${device.name} with ${person.name}? A reply they are getting on it stops at once.`, { confirmLabel: 'Stop sharing', color: 'error' }))) return;
+        try {
+            await deviceService.unshare(device.id, person.id);
+            success(`${device.name} is no longer shared with ${person.name}.`);
+            onChanged();
+        } catch (error) {
+            notifyError(describeError(error, 'Sharing could not be changed.'));
+        }
+    };
+
+    return (
+        <Card layout="flex-column" gap="sm" padding="lg" width="100%" minWidth="0" hover={false}>
+            <Container layout="flex" align="center" gap="sm" padding="none" width="100%">
+                <Typography as="h3" size="sm" weight="semibold" truncate>{device.name}</Typography>
+                <Badge size="xs" color={people.length > 0 ? 'primary' : 'default'}>{people.length > 0 ? `Shared with ${people.length}` : 'Not shared'}</Badge>
+            </Container>
+            {people.length === 0 && <Typography size="xxs" color="muted">Only you can use it.</Typography>}
+            {people.map((person) => (
+                <Container key={person.id} layout="flex" align="center" justify="between" gap="sm" padding="none" width="100%" wrap={false}>
+                    <Typography size="xs" truncate>{person.name}</Typography>
+                    <Button size="xs" variant="ghost" color="error" onClick={() => remove(person)}><Icon name="FiTrash2" />Remove</Button>
+                </Container>
+            ))}
+            <Divider />
+            <Container layout="flex" align="end" gap="xs" padding="none" width="100%" wrap={false}>
+                <Input size="sm" label="Username or email" value={name} onChange={(event) => setName(event.target.value)} onKeyDown={(event) => event.key === 'Enter' && add()} width="100%" />
+                <Button size="sm" onClick={add} disabled={busy || !name.trim()}><Icon name="FiUserPlus" />Add</Button>
+            </Container>
+        </Card>
+    );
+};
+
+// The Sharing section: the person's computers and who may chat on them, then the computers others share with them.
+const SharingView = ({ devices, onChanged }) => {
+    const { success, error: notifyError, confirm } = useNotification();
+    const own = (devices || []).filter((device) => device.shareable);
+    const theirs = (devices || []).filter((device) => device.shared);
+
+    const leave = async (device) => {
+        if (!(await confirm(`Stop using ${device.name}, shared by ${device.owner}? You can use it again only if they share it again.`, { confirmLabel: 'Leave', color: 'error' }))) return;
+        try {
+            await deviceService.leaveShared(device.id);
+            if (deviceService.chosen() === device.id) deviceService.choose('');
+            success(`You no longer use ${device.name}.`);
+            onChanged();
+        } catch (error) {
+            notifyError(describeError(error, 'The computer could not be left.'));
+        }
+    };
+
+    return (
+        <Container layout="flex-column" gap="lg" padding="none" width="100%">
+            <Typography size="xs" color="muted">
+                People you share a computer with can chat on the models installed on it from their own Mollama account. Only you can download, remove or train models, pause it or change it. Rented computers are not shared.
+            </Typography>
+            {own.length === 0
+                ? <Notice title="You have no computer to share yet." text="Link one of your computers with the Mollama desktop app first." />
+                : (
+                    <Container layout="grid" columns="auto" gap="lg" align="stretch" padding="none" width="100%">
+                        {own.map((device) => <ShareCard key={device.id} device={device} onChanged={onChanged} />)}
+                    </Container>
+                )}
+            {theirs.length > 0 && (
+                <>
+                    <Typography as="h3" size="sm" weight="semibold">Shared with you</Typography>
+                    <Container layout="grid" columns="auto" gap="lg" align="stretch" padding="none" width="100%">
+                        {theirs.map((device) => (
+                            <Card key={device.id} layout="flex-column" gap="sm" padding="lg" width="100%" minWidth="0" hover={false}>
+                                <Container layout="flex" align="center" gap="sm" padding="none" width="100%">
+                                    <Typography as="h3" size="sm" weight="semibold" truncate>{device.name}</Typography>
+                                    <Badge size="xs" color={device.paused ? 'warning' : device.online ? 'success' : 'default'}>{device.paused ? 'Paused' : device.online ? 'Online' : 'Offline'}</Badge>
+                                </Container>
+                                <Typography size="xxs" color="muted">{`Shared by ${device.owner}. You can chat on its models.`}</Typography>
+                                <Container layout="flex" padding="none">
+                                    <Button size="xs" variant="ghost" color="error" onClick={() => leave(device)}><Icon name="FiLogOut" />Leave</Button>
+                                </Container>
+                            </Card>
+                        ))}
+                    </Container>
+                </>
+            )}
+        </Container>
     );
 };
 
@@ -1480,7 +1590,7 @@ const DevicesPage = () => {
     const [rentProblem, setRentProblem] = useState(null);
     // Three views: the computers themselves, pooling them, and renting one. The address says which, so other pages can link.
     const [params, setParams] = useSearchParams();
-    const view = ['pooling', 'rent'].includes(params.get('view')) ? params.get('view') : 'computers';
+    const view = ['pooling', 'rent', 'sharing'].includes(params.get('view')) ? params.get('view') : 'computers';
     const [rentOn, setRentOn] = useState(false);
 
     const load = useCallback(async () => {
@@ -1614,6 +1724,7 @@ const DevicesPage = () => {
     const sections = [
         ['computers', 'Computers', 'FiMonitor', 'The computers that run your models'],
         ['pooling', 'Pooling', 'FiLayers', 'Share one model across several of your computers'],
+        ['sharing', 'Sharing', 'FiUsers', 'Let other people chat on your computers'],
         ...(rentOn ? [['rent', 'Rent a graphics card', 'FiZap', 'A strong graphics card by the hour, paid from credit']] : [])
     ];
     const current = sections.find(([id]) => id === view) || sections[0];
@@ -1635,6 +1746,8 @@ const DevicesPage = () => {
         >
             {view !== 'pooling' && <Typography as="h2" size="md" weight="semibold" font="secondary">{current[1]}</Typography>}
 
+            {view === 'sharing' && devices && <SharingView devices={devices} onChanged={load} />}
+
             {view === 'rent' && <RentView offer={offer} problem={rentProblem} open={openRentals} onRented={() => { load(); showView('computers'); }} onShowComputers={() => showView('computers')} />}
 
             {devices === null && !failed && <Notice title="Reading this computer…" />}
@@ -1645,7 +1758,7 @@ const DevicesPage = () => {
                 </Notice>
             )}
 
-            {view !== 'rent' && devices?.length === 0 && (
+            {view !== 'rent' && view !== 'sharing' && devices?.length === 0 && (
                 <Notice title="No device is connected to your account yet." text="Install the Mollama desktop app on a computer and sign in. That computer appears here by itself, and its models can then be used from any of your Mollama apps.">
                     <Container layout="flex" gap="xs" padding="none">
                         <Button size="sm" genie={addComputer}><Icon name="FiPlus" />Add a computer</Button>
@@ -1661,7 +1774,7 @@ const DevicesPage = () => {
             {view === 'computers' && devices?.length > 0 && (
                 <Container layout="grid" columns="auto-lg" gap="lg" align="stretch" padding="none" width="100%">
                     {devices.map((device) => (
-                        <DeviceCard key={device.id} device={device} canManage={canManage} onChanged={replaceDevice} onRemove={removeDevice} onPause={pauseDevice} here={device.id === here} onSetUp={setUpOllama}
+                        <DeviceCard key={device.id} device={device} canManage={canManage && !device.shared} onChanged={replaceDevice} onRemove={removeDevice} onPause={pauseDevice} here={device.id === here} onSetUp={setUpOllama}
                             rental={rentals.find((rental) => rental.id === device.rental && rental.state !== 'ended') || null} onEndRental={endRental} onExtended={load} />
                     ))}
                 </Container>

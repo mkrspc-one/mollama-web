@@ -2,6 +2,7 @@ import { createContext, createElement, useCallback, useContext, useEffect, useSt
 import axios from 'axios';
 import { useAuth } from '@contexts/AuthContext';
 import { useNotification } from '@contexts/NotificationContext';
+import { useTheme } from '@contexts/ThemeContext';
 import { Button, Container, Icon, Typography } from '@components/Components';
 import { sharedAPI as api, API_BASE_URL, refreshCsrfToken, appService, holdActive } from './app.client.js';
 
@@ -103,6 +104,10 @@ export const ActivityProvider = ({ children }) => {
     }, [userId, busy, refresh]);
     // A reply being written or a model being downloaded counts as being here, so the sign-in is not paused under it.
     useEffect(() => (userId && busy ? holdActive() : undefined), [userId, busy]);
+    // A reply being written pauses the app's effects, so the graphics card is left to the model.
+    const { setBusy } = useTheme();
+    const replying = activity.replies.length > 0;
+    useEffect(() => { setBusy?.(replying); }, [replying, setBusy]);
 
     const stopReply = useCallback(async (chatId) => {
         await api.post(`/chats/${chatId}/stop`, {}).catch(() => {});
@@ -355,6 +360,11 @@ export const deviceService = {
     removeDevice: (id) => api.delete(`/devices/${id}`),
     pauseDevice: (id) => api.post(`/devices/${id}/pause`, {}),
     resumeDevice: (id) => api.post(`/devices/${id}/resume`, {}),
+    // Sharing a computer: the owner adds people by username or email and takes them off; a shared person may leave.
+    shares: (id) => api.get(`/devices/${id}/shares`),
+    share: (id, name) => api.post(`/devices/${id}/shares`, { name }),
+    unshare: (id, share) => api.delete(`/devices/${id}/shares/${share}`),
+    leaveShared: (id) => api.delete(`/devices/${id}/shares/me`),
     // A computer that can chat right now: connected, not paused, Ollama running and at least one model on it that can chat.
     ready: (device) => Boolean(device?.online && !device.paused && device.ollama?.available && (device.ollama.chatCount ?? device.ollama.modelCount) > 0),
     chosen: chosenDevice,
@@ -656,6 +666,7 @@ export const chatService = {
 
     stop: (id) => api.post(`/chats/${id}/stop`, {}),
     answerSave: (id, save, answer) => api.post(`/chats/${id}/saves/${save}`, { answer }, { timeout: 180000 }),
+    saveFile: (id, save, index) => api.get(`/chats/${id}/saves/${save}/files/${index}`, { responseType: 'blob', timeout: 180000 }),
     answerPermission: (id, question, answer) => api.post(`/chats/${id}/permission`, { id: question, answer }),
     // What a reply in progress has sent so far, with the number of its latest piece.
     live: (id) => api.get(`/chats/${id}/live`),

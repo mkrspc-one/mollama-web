@@ -1771,7 +1771,42 @@ export const Steps = ({ steps, live = false }) => {
     );
 };
 
-// Files a model made, offered to be saved. The reply goes on meanwhile.
+// Files a model made: each can be downloaded at once, a plain kind looked at, and all of them saved to the person's
+// FilesystemOne files. The reply goes on meanwhile.
+const SEEN_AS = { pdf: 'application/pdf', png: 'image/png', jpg: 'image/jpeg', jpeg: 'image/jpeg', gif: 'image/gif', webp: 'image/webp', txt: 'text/plain', csv: 'text/plain', md: 'text/plain', json: 'text/plain' };
+// A made file shown in the chat itself, in the viewer for its kind, for as long as it is kept.
+const SHOWN_HERE = ['pdf', 'docx', 'pptx', 'xlsx', 'csv', 'png', 'jpg', 'jpeg', 'gif', 'webp'];
+const KeptFile = ({ chatId, save, index }) => {
+    const name = String(save.names[index]).split('/').pop();
+    const kind = name.split('.').pop().toLowerCase();
+    const [blob, setBlob] = useState(null);
+    const [page, setPage] = useState(null);
+    useEffect(() => {
+        let live = true;
+        chatService.saveFile(chatId, save.id, index).then(async (data) => {
+            if (!live) return;
+            // A Word file is read here into the text and styles the Editor shows.
+            if (kind === 'docx') {
+                const mammoth = await import('mammoth/mammoth.browser');
+                const read = await mammoth.convertToHtml({ arrayBuffer: await data.arrayBuffer() });
+                if (live) setPage(read.value);
+            } else setBlob(new Blob([data], { type: SEEN_AS[kind] || '' }));
+        }).catch(() => {});
+        return () => { live = false; };
+    }, [chatId, save.id, index, kind]);
+    if (page !== null) {
+        return (
+            <Container layout="block" padding="none" width="100%" maxHeight="70vh" overflow="auto">
+                <Editor mode="document" minHeight="120px" readOnly showToolbar={false} content={page} />
+            </Container>
+        );
+    }
+    if (!blob) return null;
+    if (kind === 'pdf') return <PdfViewer blob={blob} readOnly compact height="70vh" />;
+    if (kind === 'pptx') return <Slides blob={blob} fileName={name} compact height="60vh" />;
+    if (kind === 'xlsx' || kind === 'csv') return <Sheet blob={blob} fileName={name} compact height="420px" />;
+    return <BlobAddress blob={blob}>{(url) => <Image src={url} maxWidth="100%" allowDownload={false} />}</BlobAddress>;
+};
 const SaveOffers = ({ steps, chatId }) => {
     const { success, error: notifyError } = useNotification();
     const [states, setStates] = useState({});
@@ -1781,29 +1816,65 @@ const SaveOffers = ({ steps, chatId }) => {
         try {
             const result = await chatService.answerSave(chatId, save.id, choice);
             setStates((now) => ({ ...now, [save.id]: result.state }));
-            if (result.state === 'saved') success(result.message);
+            if (result.state === 'saved') success(`${result.message} It is in your FilesystemOne files.`);
         } catch (error) {
             setStates((now) => ({ ...now, [save.id]: error?.response?.status === 404 ? 'gone' : 'waiting' }));
             notifyError(describeError(error, 'The files could not be saved. Try again.'));
         }
     };
+    const take = async (save, index, look) => {
+        const name = String(save.names[index]).split('/').pop();
+        try {
+            const data = await chatService.saveFile(chatId, save.id, index);
+            const kind = look ? SEEN_AS[name.split('.').pop().toLowerCase()] : null;
+            const address = URL.createObjectURL(kind ? new Blob([data], { type: kind }) : data);
+            if (kind) window.open(address, '_blank', 'noopener');
+            else Object.assign(document.createElement('a'), { href: address, download: name }).click();
+            setTimeout(() => URL.revokeObjectURL(address), 60000);
+        } catch (error) {
+            if (error?.response?.status === 404) setStates((now) => ({ ...now, [`${save.id}:kept`]: false }));
+            notifyError(error?.response?.status === 404 ? 'That file is no longer kept. Ask for it again.' : 'The file could not be fetched. Try again.');
+        }
+    };
     return offers.map((save) => {
         const state = states[save.id] || save.state;
+        const kept = states[`${save.id}:kept`] ?? save.kept ?? state === 'waiting';
         const names = save.names.length > 4 ? `${save.names.slice(0, 3).join(', ')} and ${save.names.length - 3} more` : save.names.join(', ');
+        const files = kept && state !== 'gone' ? save.names.slice(0, 6).flatMap((path, index) => {
+            const name = String(path).split('/').pop();
+            return [
+                <Button key={`get-${path}`} size="xs" title={`Download ${name} to this computer`} onClick={() => take(save, index, false)}><Icon name="FiDownload" />{save.names.length > 1 ? name : 'Download'}</Button>,
+                ...(SEEN_AS[name.split('.').pop().toLowerCase()] ? [<Button key={`see-${path}`} size="xs" variant="ghost" title={`Open ${name} in a new tab`} aria-label={`Open ${name} in a new tab`} onClick={() => take(save, index, true)}><Icon name="FiEye" />{save.names.length > 1 ? '' : 'Open'}</Button>] : [])
+            ];
+        }) : [];
+        const shown = kept && state !== 'gone' ? save.names.slice(0, 3).map((path, index) => (SHOWN_HERE.includes(String(path).split('.').pop().toLowerCase()) ? <KeptFile key={`show-${path}`} chatId={chatId} save={save} index={index} /> : null)) : null;
         if (state === 'dropped') return null;
-        if (state === 'saved') return <Notice key={save.id} icon="FiCheck">{`${names}: saved in ${save.folder}.`}</Notice>;
-        if (state === 'gone') return <Notice key={save.id} icon="FiHardDrive">{`${names}: not saved, and no longer kept. Ask for ${save.names.length === 1 ? 'it' : 'them'} again to save ${save.names.length === 1 ? 'it' : 'them'}.`}</Notice>;
+        if (state === 'saved') {
+            return (
+                <Container key={save.id} layout="flex-column" gap="sm" padding="none" width="100%" wrap={false}>
+                    {shown}
+                    <Notice icon="FiCheck" actions={files.length ? files : null}>{`${names}: saved in ${save.folder}, in your FilesystemOne files.`}</Notice>
+                </Container>
+            );
+        }
+        if (state === 'gone') return <Notice key={save.id} icon="FiHardDrive">{`${names}: not saved, and no longer kept. Ask for ${save.names.length === 1 ? 'it' : 'them'} again.`}</Notice>;
         return (
+            <Container key={save.id} layout="flex-column" gap="sm" padding="none" width="100%" wrap={false}>
+            {shown}
             <Notice
-                key={save.id}
-                icon="FiHardDrive"
+                icon="FiFile"
                 tone="warning"
-                actions={[['save', 'Save', 'primary'], ['always', 'Always in this chat', 'primary'], ['no', 'Do not save', 'error']].map(([choice, label, color]) => (
-                    <Button key={choice} size="xs" color={color} disabled={state === 'sending'} onClick={() => answer(save, choice)}>{label}</Button>
-                ))}
+                detail={`Saving puts ${save.names.length === 1 ? 'it' : 'them'} in ${save.folder}, in your FilesystemOne files. Kept here for two hours.`}
+                actions={[
+                    ...files,
+                    ...[['save', 'Save to my files', 'primary'], ['always', 'Always save in this chat', 'primary'], ['no', 'Discard', 'error']].map(([choice, label, color]) => (
+                        <Button key={choice} size="xs" color={color} variant={choice === 'save' ? 'solid' : 'ghost'} disabled={state === 'sending'} onClick={() => answer(save, choice)}>{label}</Button>
+                    ))
+                ]}
             >
-                {`Save ${names} in ${save.folder}? Kept for two hours.`}
+                {`${names} ${save.names.length === 1 ? 'is' : 'are'} ready.`}
             </Notice>
+            </Container>
         );
     });
 };
@@ -2241,8 +2312,10 @@ const ChatPage = () => {
     const loadDevices = useCallback(() => {
         const ask = ++devicesAsk.current;
         deviceService.listPickable()
-            .then((result) => {
+            .then((answer) => {
                 if (ask !== devicesAsk.current) return;
+                // A computer shared with this person is listed like any other, named with its owner.
+                const result = { ...answer, devices: answer.devices.map((device) => (device.shared ? { ...device, name: `${device.name} (shared by ${device.owner})` } : device)) };
                 setDevices(result.devices);
                 pickerMemory.keepDevices(result.devices, result.current);
                 // The person's pick stays, even while that computer is offline for a moment; one is chosen only when there is

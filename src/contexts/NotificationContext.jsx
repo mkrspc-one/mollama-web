@@ -24,7 +24,7 @@ export const NotificationProvider = ({ children }) => {
         setNotifications(prev => [...prev, newNotification]);
 
         const hasActions = Array.isArray(notification.actions) && notification.actions.length > 0;
-        if (notification.duration !== 0 && !hasActions) { // 0 or actions: persist until dismissed
+        if (notification.duration !== 0 && (!hasActions || notification.timed)) { // 0 or actions: persist until dismissed, unless it is `timed`
             setTimeout(() => {
                 removeNotification(id);
             }, notification.duration || 5000);

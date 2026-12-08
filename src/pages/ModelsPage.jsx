@@ -585,6 +585,105 @@ const LabScene = ({ data, stage, level, first, labels, drops, panel, hint, calls
     );
 };
 
+// The Lab's room as a picture for another page: the same drawing with sample numbers, walking through the five steps
+// by itself. It takes no pointer, so the page under it scrolls as usual.
+const LAB_PREVIEW_STYLE = `
+[data-lab="preview"]{position:relative;width:100%;pointer-events:none;overflow:hidden}
+[data-lab="preview"]>[data-lab="room"]{position:absolute;inset:0}
+[data-lab="preview"] [data-solid]{aspect-ratio:auto;width:100%;height:100%;margin:0}
+[data-lab="preview"] [data-solid]>svg{display:block;width:100%;height:100%}
+[data-lab="preview"]>[data-lab="marks"]{position:absolute;inset:0}`;
+const LAB_PREVIEW_STEPS = [
+    { stage: 'materials', states: { book: 'now', helper: 'now', tray: 'wait', model: 'wait', exam: 'wait' }, marks: [], lessons: 0 },
+    { stage: 'lessons', states: { book: 'done', helper: 'now', tray: 'now', model: 'wait', exam: 'wait' }, writing: true, marks: [0, 0, 1, 0, 2, 0, 1, 0], lessons: 40 },
+    { stage: 'train', states: { book: 'done', helper: 'done', tray: 'done', model: 'now', exam: 'wait' }, marks: [0, 0, 1, 0, 2, 0, 1, 0, 0, 2, 1, 0], lessons: 60 },
+    { stage: 'exam', states: { book: 'done', helper: 'done', tray: 'done', model: 'done', exam: 'now' }, marks: [0, 0, 1, 0, 2, 0, 1, 0, 0, 2, 1, 0], lessons: 60, trained: true },
+    { stage: 'result', states: { book: 'done', helper: 'done', tray: 'done', model: 'done', exam: 'done' }, marks: [0, 0, 1, 0, 2, 0, 1, 0, 0, 2, 1, 0], lessons: 60, trained: true }
+];
+const LAB_PREVIEW_EXERCISES = [{ id: 'book', name: 'Know this book', teaches: 'facts' }, { id: 'direct', name: 'Answer first', teaches: 'habits' }, { id: 'voice', name: 'Your voice', teaches: 'habits' }];
+const labPreviewData = (step) => ({
+    ...LAB_EMPTY, model: 'qwen2.5:0.5b', exercises: LAB_PREVIEW_EXERCISES, exercise: 'book', helper: { model: 'gemma3:12b' }, book: true,
+    writing: Boolean(step.writing), marks: step.marks, lessons: step.lessons, states: { scratch: 'wait', blank: 'wait', ...step.states },
+    notes: step.trained ? { attention: 0.3 } : null,
+    exam: { tests: step.trained ? [{ name: 'The book', before: 2, after: 9 }, { name: 'What it knew', before: 14, after: 14 }] : [] },
+    stage: step.stage, inset: { l: 0, t: 0, r: 0, b: 0 }, insetLevel: { l: 0, t: 0, r: 0, b: 0 }
+});
+export const LabPreview = ({ height = '60svh', playing = true }) => {
+    const host = useRef(null);
+    const marks = useRef(null);
+    const figure = useRef(null);
+    const at = useRef(0);
+    const [step, setStep] = useState(0);
+    const [failed, setFailed] = useState(false);
+    at.current = step;
+    useEffect(() => {
+        if (document.querySelector('style[data-lab-preview-style]')) return;
+        const style = document.createElement('style');
+        style.setAttribute('data-lab-preview-style', '');
+        style.textContent = LAB_STYLE.replace(/\[data-lab="(stage|labels|float)"\][^{]*\{[^}]*\}/g, '') + LAB_PREVIEW_STYLE;
+        document.head.appendChild(style);
+    }, []);
+    const place = useCallback(() => {
+        const shown = LAB_SHOWN[LAB_PREVIEW_STEPS[at.current].stage] || [];
+        const where = Object.fromEntries((figure.current?.anchors() || []).map((one) => [one.id, one]));
+        for (const node of marks.current?.children || []) {
+            const one = where[node.dataset.id], on = Boolean(one?.on) && shown.includes(node.dataset.id);
+            node.toggleAttribute('data-off', !on);
+            if (on) node.style.transform = `translate(${Math.round(one.x)}px, ${Math.round(one.y)}px) translate(-50%, -130%)`;
+        }
+    }, []);
+    useEffect(() => {
+        let alive = true;
+        // The kernel's public copy (the library's own file), so the picture also draws for a visitor who is not signed in.
+        labSource('/figures/kernel.js').then((kernel) => new Function(`${kernel}\nreturn HL;`)())
+            .then((HL) => Promise.all([HL, loadLabKit(HL), labSource('/training/lab.js')]))
+            .then(([HL, S, code]) => {
+                if (!alive || !host.current) return;
+                const mount = new Function('HL', 'S', `${code}\nreturn mount;`)(HL, S);
+                figure.current = mount({ HL, S, host: host.current, data: labPreviewData(LAB_PREVIEW_STEPS[at.current]), on: { accepts: () => [], frame: () => place() } });
+                place();
+            })
+            .catch(() => { if (alive) setFailed(true); });
+        return () => {
+            alive = false;
+            if (figure.current) figure.current.destroy();
+            figure.current = null;
+        };
+    }, [place]);
+    useEffect(() => {
+        if (!figure.current) return;
+        figure.current.update(labPreviewData(LAB_PREVIEW_STEPS[step]));
+        figure.current.stage(LAB_PREVIEW_STEPS[step].stage);
+        place();
+    }, [step, place]);
+    // It plays by itself until a step is chosen or it is paused; choosing a step starts the wait again from that step.
+    const [paused, setPaused] = useState(() => Boolean(window.matchMedia?.('(prefers-reduced-motion: reduce)').matches));
+    useEffect(() => {
+        if (!playing || paused) return undefined;
+        const timer = setTimeout(() => setStep((now) => (now + 1) % LAB_PREVIEW_STEPS.length), 4200);
+        return () => clearTimeout(timer);
+    }, [playing, paused, step]);
+    const labels = { ...LAB_LABELS, book: 'Your book', helper: 'Helper model', recipe: 'Know this book', tray: `${LAB_PREVIEW_STEPS[step].lessons} lesson cards`, model: 'qwen2.5:0.5b' };
+    return (
+        <Container layout="flex-column" gap="sm" padding="none" width="100%" wrap={false}>
+            <div data-lab="preview" style={{ height }} role="img" aria-label="The Training Lab: a book, a helper model that writes lesson cards, the model as cabinets of layers, and an exam desk">
+                <div data-lab="room">{failed ? <Typography size="xs" color="muted">The drawing could not be loaded.</Typography> : <div ref={host} />}</div>
+                <div data-lab="marks" ref={marks} aria-hidden="true">
+                    {Object.entries(labels).map(([id, text]) => <span key={id} data-lab="label" data-id={id} data-off="" data-state={LAB_PREVIEW_STEPS[step].states[id] || undefined}>{text}</span>)}
+                </div>
+            </div>
+            <Container layout="flex" align="center" gap="sm" padding="none" width="100%">
+                <Button size="xs" title={paused ? 'Play' : 'Pause'} aria-label={paused ? 'Play' : 'Pause'} onClick={() => setPaused(!paused)}><Icon name={paused ? 'FiPlay' : 'FiPause'} /></Button>
+                <ButtonGroup size="xs" justify="start">
+                    {LAB_STAGES.map((one, index) => (
+                        <Button key={one.id} size="xs" selected={index === step} title={one.hint} onClick={() => setStep(index)}><Icon name={one.icon} />{one.label}</Button>
+                    ))}
+                </ButtonGroup>
+            </Container>
+        </Container>
+    );
+};
+
 // One lesson card, as the person reads it; its pencil opens the two fields to change it.
 // What the chosen helper's own licence says about training another model on its answers, read from the licence itself.
 const LabHelperTerms = ({ device, model }) => {
@@ -696,7 +795,7 @@ const LabTab = ({ device, onSteps }) => {
         deviceService.listPickable().then((result) => {
             // An open model only: on a computer, a pool or a rented card, or on Cloud. A service joined with a key of one's own is left out.
             // The places show at once; each one's models arrive on their own, so a slow computer holds up no other.
-            const places = result.devices.filter((one) => one.online !== false && !one.paused && (one.kind !== 'cloud' || one.service === 'cloud' || one.provider === 'cloud'));
+            const places = result.devices.filter((one) => one.online !== false && !one.paused && !one.shared && (one.kind !== 'cloud' || one.service === 'cloud' || one.provider === 'cloud'));
             if (gone) return;
             setHelperPlaces({ devices: places, models: {} });
             setHelpers([]);
@@ -2398,7 +2497,7 @@ const ModelsPage = () => {
     const refresh = useCallback(async () => {
         setRefreshing(true);
         await loadDevices();
-        if (device?.online) await Promise.all([loadInstalled(), loadCatalogue(device.id)]);
+        if (device?.online) await Promise.all([loadInstalled(), device.shared ? null : loadCatalogue(device.id)]);
         setRefreshing(false);
     }, [device, loadDevices, loadInstalled, loadCatalogue]);
 
@@ -2414,6 +2513,8 @@ const ModelsPage = () => {
     // Everything on the page belongs to the chosen computer, so it is read again when that changes.
     const deviceId = device?.id || null;
     const deviceOnline = Boolean(device?.online);
+    // A computer shared with this person: its models can be chatted on, never downloaded, deleted or trained here.
+    const deviceShared = Boolean(device?.shared);
     useEffect(() => {
         modelService.view(deviceId);
         viewing.current = deviceId;
@@ -2423,8 +2524,8 @@ const ModelsPage = () => {
         setJobs([]);
         if (!deviceId || !deviceOnline) return;
         loadInstalled();
-        loadCatalogue(deviceId);
-    }, [deviceId, deviceOnline, loadInstalled, loadCatalogue]);
+        if (!deviceShared) loadCatalogue(deviceId);
+    }, [deviceId, deviceOnline, deviceShared, loadInstalled, loadCatalogue]);
 
     // Which of this computer's models are also on the person's other computers.
     useEffect(() => {
@@ -2581,7 +2682,7 @@ const ModelsPage = () => {
                         <ButtonGroup size="sm" selectable={false} wrap>
                             {devices.map((entry) => (
                                 <Button key={entry.id} size="sm" selected={entry.id === deviceId} onClick={() => setDevice(entry)}>
-                                    <Icon name="FiMonitor" size="xs" />{entry.name}
+                                    <Icon name="FiMonitor" size="xs" />{entry.shared ? `${entry.name} (shared by ${entry.owner})` : entry.name}
                                     {deviceService.ready(entry)
                                         ? <Icon name="FiCheckCircle" size="xs" color="success" title="Ready to use right now" aria-label="Ready to use right now" />
                                         : <Badge size="xs" color={entry.paused ? 'warning' : entry.online ? 'success' : 'default'}>{entry.paused ? 'Paused' : entry.online ? 'Online' : 'Offline'}</Badge>}
@@ -2597,7 +2698,7 @@ const ModelsPage = () => {
         >
             {tab !== 'lab' && <Typography as="h2" size="md" weight="semibold" font="secondary">{TABS.find((option) => option.id === tab)?.label}</Typography>}
 
-            {tab !== 'lab' && <DownloadsPanel jobs={jobs} canManage={canManage} onResume={(job) => download(job.model, job.device || deviceId)} onPause={pause} onCancel={cancel} />}
+            {tab !== 'lab' && <DownloadsPanel jobs={jobs} canManage={canManage && !deviceShared} onResume={(job) => download(job.model, job.device || deviceId)} onPause={pause} onCancel={cancel} />}
 
             <Container layout="flex-column" gap="xl" padding="none" width="100%" wrap={false}>
                 {tab === 'online' && <OnlineTab />}
@@ -2608,9 +2709,12 @@ const ModelsPage = () => {
                     <Empty icon="FiMonitor" title={`${device.name} is offline`} text="Open the Mollama desktop app on that computer to see and manage its models." />
                 )}
                 {tab !== 'online' && tab !== 'lab' && device?.online && device.paused && (
-                    <Empty icon="FiPause" title={`${device.name} is paused`} text="Resume it on the Devices page to see and manage its models." />
+                    <Empty icon="FiPause" title={`${device.name} is paused`} text={deviceShared ? `${device.owner} has paused it. It takes no work until they resume it.` : 'Resume it on the Devices page to see and manage its models.'} />
                 )}
-                {device?.online && tab === 'discover' && (
+                {device?.online && deviceShared && ['discover', 'train'].includes(tab) && (
+                    <Empty icon="FiUsers" title={`${device.name} is shared with you by ${device.owner}`} text="You can chat on the models installed on it. Only its owner can download, delete or train models there." />
+                )}
+                {device?.online && !deviceShared && tab === 'discover' && (
                     <DiscoverTab
                         catalogue={catalogue}
                         jobs={jobs}
@@ -2631,8 +2735,8 @@ const ModelsPage = () => {
                         }}
                     />
                 )}
-                {device?.online && tab === 'installed' && <InstalledTab installed={installed} canManage={canManage} onDelete={deleteModel} elsewhere={elsewhere} />}
-                {device?.online && !device.paused && tab === 'train' && <TrainTab device={device} />}
+                {device?.online && tab === 'installed' && <InstalledTab installed={installed} canManage={canManage && !deviceShared} onDelete={deleteModel} elsewhere={elsewhere} />}
+                {device?.online && !device.paused && !deviceShared && tab === 'train' && <TrainTab device={device} />}
                 {tab === 'lab' && <LabTab device={device} onSteps={setLabSteps} />}
             </Container>
         </Page>
