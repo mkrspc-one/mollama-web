@@ -640,7 +640,7 @@ const checkNode = (node, parent = null) => {
     if (name === 'FloatingActionButton' && parent !== 'Card') return 'FloatingActionButton must be placed directly inside a Card.';
     if (name === 'Image' && !props.src && !props.content) return 'Image needs "src" or "content".';
     const webSource = isText(props.src) && String(props.src).trim() !== '';
-    if (webSource && ['Model3D', 'Editor', 'Data', 'Chart', 'PdfViewer', 'Slides', 'Sheet', 'Video', 'Audio'].includes(name) && !isRemote(props.src)) return `${name}: src must be an https address.`;
+    if (webSource && ['Model3D', 'Editor', 'Data', 'Chart', 'PdfViewer', 'Slides', 'Sheet', 'Video', 'Audio'].includes(name) && !isRemote(props.src) && !(name === 'Model3D' && CHAT_ASSET.test(String(props.src)))) return `${name}: src must be an https address.`;
     const hasContent = typeof props.content === 'string' && props.content.trim() !== '';
     if (name === 'Frame' && !hasContent && !(isText(props.template) && String(props.template).includes('/'))) return 'Frame needs a page between its tags, or a template written as skill/file.';
     if (name === 'Model3D' && !webSource && !hasContent) return 'Model3D needs src, or the text of an OBJ or STL file between its tags.';
@@ -1035,6 +1035,21 @@ const WebFile = ({ address, kind, children }) => {
     );
 };
 
+// An object the server made for this chat (a GLB with its colours and textures), kept with the chat and read with the
+// person's own sign-in.
+const CHAT_ASSET = /^\/api\/v1\/chats\/[a-f0-9]{24}\/assets\/[a-f0-9]{24}$/;
+const ChatAssetModel = ({ src, format, rest }) => {
+    const [blob, setBlob] = useState(null);
+    const [failed, setFailed] = useState(false);
+    useEffect(() => {
+        let live = true;
+        chatService.asset(src).then((data) => { if (live) setBlob(data); }, () => { if (live) setFailed(true); });
+        return () => { live = false; };
+    }, [src]);
+    if (failed) return <Typography size="xs" color="muted">This object is no longer kept with the chat.</Typography>;
+    if (!blob) return <Typography size="xs" color="muted">Loading the object…</Typography>;
+    return <BlobAddress blob={blob}>{(url) => <Model3D src={url} format={format} height="420px" {...rest} />}</BlobAddress>;
+};
 const BlobAddress = ({ blob, children }) => {
     const [url, setUrl] = useState(null);
     useEffect(() => {
@@ -1297,6 +1312,10 @@ const renderBlock = (node, context, key, parent = null) => {
     if (name === 'Input') return <LocalField key={key} Component={Input} size="sm" {...props} />;
     if (name === 'Select') return <LocalField key={key} Component={Select} size="sm" {...props} options={props.options || []} />;
     if (name === 'Switch') return <LocalSwitch key={key} {...props} />;
+    if (name === 'Model3D' && CHAT_ASSET.test(String(props.src || ''))) {
+        const { src, content: _content, format, fileName: _fileName, ...rest } = props;
+        return <ChatAssetModel key={key} src={src} format={String(format || 'glb')} rest={rest} />;
+    }
     if (name === 'Model3D' && props.src) {
         const { src, content: _content, format, fileName: _fileName, ...rest } = props;
         const kind = String(format || extensionOf(src)).toLowerCase();
@@ -1879,6 +1898,63 @@ const SaveOffers = ({ steps, chatId }) => {
     });
 };
 
+// The plan step: a bigger request is planned before it runs. Each step shows its skill and function, and the best
+// model for its kind of work, with a better one to download when there is one. Run it, take a step out, or just answer.
+const PLAN_KEY = 'mollama-plan-first';
+export const planFirst = () => { try { return localStorage.getItem(PLAN_KEY) !== 'off'; } catch { return true; } };
+const KIND_WORDS = { builds: 'building', instructions: 'following a form', skills: 'using skills', people: 'writing' };
+const PlanCard = ({ plan, busy, onRun, onAnswer, onModel, onDownload, onRemove, onStopPlanning }) => {
+    const better = plan.steps.map((step) => step.better).find(Boolean);
+    return (
+        <Card layout="flex-column" gap="sm" padding="md" width="100%" hover={false}>
+            <Container layout="flex" align="center" gap="xs" padding="none" width="100%">
+                <Icon name="FiList" size="sm" color="primary" />
+                <Typography size="sm" weight="semibold">Plan</Typography>
+                <Typography size="xxs" color="muted">{plan.written === 'model' ? `written by ${plan.model} in ${plan.seconds} s` : 'made from the skills that fit'}</Typography>
+            </Container>
+            <Typography size="xxs" color="muted">{clipText(plan.content, 140)}</Typography>
+            {plan.steps.map((step, index) => (
+                <Container key={`${index}-${step.title}`} layout="flex" align="start" justify="between" gap="sm" padding="none" width="100%" wrap={false}>
+                    <Container layout="flex" align="start" gap="sm" padding="none" minWidth="0" wrap={false}>
+                        <Typography size="xs" color="muted">{index + 1}</Typography>
+                        <Container layout="flex-column" gap="none" padding="none" minWidth="0">
+                            <Typography size="xs" weight="semibold">{step.title}</Typography>
+                            <Typography size="xxs" color="muted">{[step.skill && `${step.skill.name}${step.skill.on ? '' : ' (turned on when it runs)'}`, step.fn].filter(Boolean).join(' · ') || 'Writing'}</Typography>
+                        </Container>
+                    </Container>
+                    <Container layout="flex" align="center" gap="xs" padding="none" wrap={false}>
+                        {step.best && (
+                            <Badge size="xs" color={step.best.name === String(plan.model).replace(/:latest$/, '') ? 'default' : 'primary'} title={`Best of your models for ${KIND_WORDS[step.kind] || 'this'}${step.best.score !== null ? `: ${step.best.score} of 100` : ''}`}>
+                                {step.best.name}{step.best.score !== null ? ` · ${step.best.score}` : ''}
+                            </Badge>
+                        )}
+                        {plan.steps.length > 1 && <Button size="xxs" variant="ghost" title="Take this step out" aria-label={`Take out: ${step.title}`} disabled={busy} onClick={() => onRemove(index)}><Icon name="FiX" /></Button>}
+                    </Container>
+                </Container>
+            ))}
+            {better && (
+                <Typography size="xxs" color="muted">
+                    {`${better.name} scores ${better.score} for ${KIND_WORDS[plan.steps.find((step) => step.better)?.kind] || 'this'} and is not on this computer${better.downloadGb ? ` (about ${better.downloadGb} GB)` : ''}.`}
+                </Typography>
+            )}
+            <Divider />
+            <Container layout="flex" align="center" justify="between" gap="xs" padding="none" width="100%">
+                <Button size="xxs" variant="ghost" onClick={onStopPlanning}>Stop planning first</Button>
+                <Container layout="flex" align="center" gap="xs" padding="none">
+                    {better && <Button size="xs" variant="ghost" disabled={busy} onClick={() => onDownload(better.name)}><Icon name="FiDownload" />Download {better.name}</Button>}
+                    {(() => {
+                        const pick = plan.steps.map((step) => step.best).filter(Boolean).sort((a, b) => (b.score ?? 0) - (a.score ?? 0))[0];
+                        return pick && pick.name !== String(plan.model).replace(/:latest$/, '') ? <Button size="xs" variant="ghost" disabled={busy} onClick={() => onModel(pick.name)}>Use {pick.name}</Button> : null;
+                    })()}
+                    <Button size="xs" variant="ghost" disabled={busy} onClick={onAnswer}>Just answer</Button>
+                    <Button size="xs" color="primary" variant="solid" disabled={busy} onClick={onRun}><Icon name="FiPlay" />Run the plan</Button>
+                </Container>
+            </Container>
+        </Card>
+    );
+};
+const clipText = (text, most) => (String(text).length > most ? `${String(text).slice(0, most - 1)}…` : String(text));
+
 const PlainText = ({ text }) => (
     <Container layout="flex-column" gap="none" padding="none">
         {text.split('\n').map((line, index) => <Typography key={index} as="p" size="sm">{line || ' '}</Typography>)}
@@ -2237,6 +2313,8 @@ const ChatPage = () => {
     }, []);
     const [live, setLive] = useState(null);
     const [heavy, setHeavy] = useState(null);
+    const [plan, setPlan] = useState(null);
+    const [planning, setPlanning] = useState(false);
     const [pop, setPop] = useState(null);
     const [view, setView] = useState('main');
     const [working, setWorking] = useState(null);
@@ -2870,11 +2948,28 @@ const ChatPage = () => {
         setText('');
         try {
             const target = await ensureChat();
+            // A bigger request is planned first; a plain one, or with planning off, goes straight to the model.
+            if (planFirst()) {
+                setPlanning(true);
+                const drafted = await chatService.plan(target.id, trimmed).catch(() => null);
+                setPlanning(false);
+                if (drafted?.needed) {
+                    setPlan({ ...drafted, content: trimmed, target });
+                    return;
+                }
+            }
             await runTurn(target, { content: trimmed }, trimmed);
         } catch (error) {
+            setPlanning(false);
             setText(trimmed);
             notifyError(describeError(error, 'The chat could not be started.'));
         }
+    };
+    const runPlan = async (withPlan) => {
+        const now = plan;
+        setPlan(null);
+        if (!now) return;
+        await runTurn(now.target, { content: now.content, ...(withPlan ? { plan: now.steps.map((step) => ({ title: step.title, skill: step.skill?.id || null, fn: step.fn || null })) } : {}) }, now.content);
     };
 
     const leave = () => {
@@ -3291,6 +3386,20 @@ const ChatPage = () => {
                     )}
                     {context?.warn && !busy && chat.messages.length > 0 && (
                         <Notice icon="FiArchive" tone="warning" role="status">This chat is {context.percent}% full. Older messages are compressed into a memory as you go, so you can keep going here.</Notice>
+                    )}
+
+                    {planning && <Notice icon="FiList" busy>Planning…</Notice>}
+                    {plan && (
+                        <PlanCard
+                            plan={plan}
+                            busy={busy}
+                            onRun={() => runPlan(true)}
+                            onAnswer={() => runPlan(false)}
+                            onModel={(name) => { changeModel(name); setPlan((now) => now && { ...now, model: name }); }}
+                            onDownload={(name) => modelService.startDownload(name, currentDevice).then(() => success(`${name} is downloading.`), (error) => notifyError(describeError(error, 'The download could not be started.')))}
+                            onRemove={(index) => setPlan((now) => now && { ...now, steps: now.steps.filter((unused, at) => at !== index) })}
+                            onStopPlanning={() => { try { localStorage.setItem(PLAN_KEY, 'off'); } catch { /* kept for now */ } runPlan(false); }}
+                        />
                     )}
 
                     <MessageBox

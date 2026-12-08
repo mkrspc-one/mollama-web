@@ -1278,14 +1278,14 @@ const ArenaPage = () => {
         return found;
     }, [steps, pickers, serverProblems]);
     const problemCount = Object.values(problems).flat().length;
-    // Stage 6B's scores for the person's own free models: a table for the master and warnings for weak picks.
+    // Public benchmark scores for the person's own free models: a table for the master and warnings for weak picks.
     const [scores, setScores] = useState({});
     const freeNames = useMemo(() => [...new Set(pickers.devices.filter((device) => device.kind !== 'cloud' && device.online && !device.paused).flatMap((device) => (pickers.models[device.id]?.list || []).map((model) => model.name)))], [pickers.devices, pickers.models]);
     useEffect(() => {
         if (!freeNames.length && !steps.length) return undefined;
         let current = true;
         const timer = setTimeout(() => {
-            modelService.scores(freeNames, steps.map((step) => ({ id: step.id, model: step.model || '', acts: step.acts, skills: step.skills, tools: step.tools, permissions: step.permissions })))
+            modelService.scores(freeNames, steps.map((step) => ({ id: step.id, model: step.model || '', acts: step.acts, skills: step.skills, tools: step.tools, files: (step.files || []).map(String), permissions: step.permissions })))
                 .then((answer) => { if (current) setScores({ table: answer.table || '', warnings: answer.warnings || {} }); })
                 .catch(() => {});
         }, 600);
