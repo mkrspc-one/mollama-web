@@ -1,4 +1,5 @@
 import React, { useCallback, useEffect, useRef, useState } from 'react';
+import ConnectionsCard from '@components/Connections';
 import { useSearchParams } from 'react-router-dom';
 import {
     Page, Container, Card, Typography, Button, ButtonGroup, Badge, Icon, Input, Select, Switch, Divider, Image, CircularProgress, BACKGROUND_PATTERNS, BACKGROUND_DYNAMIC
@@ -153,7 +154,7 @@ const AiTab = () => {
     const runningChanged = concurrent !== String(settings.maxConcurrentGenerations) || keepAlive !== String(settings.keepAliveMinutes);
 
     return (
-        <Container layout="flex-column" gap="3xl" padding="none" width="100%" maxWidth="720px">
+        <Container layout="flex-column" gap="3xl" padding="none" width="100%" maxWidth="960px">
             {!canManage && <ListState>Only an admin or owner can change these settings.</ListState>}
             <Section
                 title="Where Ollama is"
@@ -257,7 +258,7 @@ const AccountTab = ({ user }) => {
     };
 
     return (
-        <Container layout="flex-column" gap="3xl" padding="none" width="100%" maxWidth="720px">
+        <Container layout="flex-column" gap="3xl" padding="none" width="100%" maxWidth="960px">
             <Section title="Profile" note="The same account is used in FilesystemOne and Makerspace One.">
                 <Rows>
                     <Row name="First name" field>
@@ -461,7 +462,7 @@ const SecurityTab = () => {
     );
 
     return (
-        <Container layout="flex-column" gap="3xl" padding="none" width="100%" maxWidth="720px">
+        <Container layout="flex-column" gap="3xl" padding="none" width="100%" maxWidth="960px">
             <Section title="Two-step sign-in" note="Adds a code from an authenticator app when you sign in.">
                 <Rows>
                     <Row
@@ -555,7 +556,7 @@ const RolesTab = ({ user }) => {
     };
 
     return (
-        <Container layout="flex-column" gap="3xl" padding="none" width="100%" maxWidth="720px">
+        <Container layout="flex-column" gap="3xl" padding="none" width="100%" maxWidth="960px">
             <Section
                 title="Your roles"
                 note="Roles decide what you can do here and in the sibling apps."
@@ -1020,6 +1021,11 @@ const SettingsPage = () => {
             {tab === 'ai' && <AiTab />}
             {tab === 'appearance' && <AppearanceTab user={user} />}
             {tab === 'account' && <AccountTab user={user} />}
+            {tab === 'account' && (
+                <Container padding="none" width="100%" maxWidth="960px">
+                    <ConnectionsCard note="People you are connected to. A computer can be shared only with a connection." />
+                </Container>
+            )}
             {tab === 'security' && <SecurityTab />}
             {tab === 'roles' && <RolesTab user={user} />}
         </Page>

@@ -13,6 +13,8 @@ import Typography from './Typography';
 // Where a notice points: the page it names, which is only ever a page of this app, or the Models page for a download.
 const whereOf = (notice) => {
     if (typeof notice.path === 'string' && /^\/(?!\/)/.test(notice.path)) return notice.path;
+    // A request to connect, or its acceptance, opens the People part of Sharing.
+    if (String(notice.type || '').startsWith('connection:')) return '/devices?view=sharing';
     return String(notice.type || '').startsWith('download:') ? '/models' : null;
 };
 

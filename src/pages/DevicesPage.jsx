@@ -4,6 +4,7 @@ import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useNotification } from '@contexts/NotificationContext';
 import { deviceService, desktopService, rentalService, skillService, describeError, formatGb, useGuide } from '../client/ai.client';
 import { formatMoney } from '../client/billing.client';
+import ConnectionsCard, { useConnections } from '@components/Connections';
 import { layoutItems } from '@components/Flow';
 
 
@@ -1471,20 +1472,19 @@ const DeviceCard = ({ device, canManage, onChanged, onRemove, onPause, here, onS
 };
 
 // One of the person's own computers and who may chat on it.
-const ShareCard = ({ device, onChanged }) => {
+const ShareCard = ({ device, connections = [], onChanged }) => {
     const { success, error: notifyError, confirm } = useNotification();
-    const [name, setName] = useState('');
     const [busy, setBusy] = useState(false);
-    const people = device.sharedWith || [];
+    const shared = device.sharedWith || [];
+    const entryOf = (person) => shared.find((one) => one.name.toLowerCase() === String(person.username).toLowerCase());
+    // Someone it is still shared with who is not (or no longer) a connection is listed too, so they can be taken off.
+    const others = shared.filter((one) => !connections.some((person) => String(person.username).toLowerCase() === one.name.toLowerCase()));
 
-    const add = async () => {
-        const typed = name.trim();
-        if (!typed) return;
+    const share = async (person) => {
         setBusy(true);
         try {
-            const answer = await deviceService.share(device.id, typed);
-            success(answer.message || `${device.name} is shared.`);
-            setName('');
+            const answer = await deviceService.share(device.id, person.username);
+            success(answer.message || `${device.name} is shared with ${person.username}.`);
             onChanged();
         } catch (error) {
             notifyError(describeError(error, 'The computer could not be shared.'));
@@ -1492,11 +1492,11 @@ const ShareCard = ({ device, onChanged }) => {
             setBusy(false);
         }
     };
-    const remove = async (person) => {
-        if (!(await confirm(`Stop sharing ${device.name} with ${person.name}? A reply they are getting on it stops at once.`, { confirmLabel: 'Stop sharing', color: 'error' }))) return;
+    const remove = async (entry) => {
+        if (!(await confirm(`Stop sharing ${device.name} with ${entry.name}? A reply they are getting on it stops at once.`, { confirmLabel: 'Stop sharing', color: 'error' }))) return;
         try {
-            await deviceService.unshare(device.id, person.id);
-            success(`${device.name} is no longer shared with ${person.name}.`);
+            await deviceService.unshare(device.id, entry.id);
+            success(`${device.name} is no longer shared with ${entry.name}.`);
             onChanged();
         } catch (error) {
             notifyError(describeError(error, 'Sharing could not be changed.'));
@@ -1507,21 +1507,33 @@ const ShareCard = ({ device, onChanged }) => {
         <Card layout="flex-column" gap="sm" padding="lg" width="100%" minWidth="0" hover={false}>
             <Container layout="flex" align="center" gap="sm" padding="none" width="100%">
                 <Typography as="h3" size="sm" weight="semibold" truncate>{device.name}</Typography>
-                <Badge size="xs" color={people.length > 0 ? 'primary' : 'default'}>{people.length > 0 ? `Shared with ${people.length}` : 'Not shared'}</Badge>
+                <Badge size="xs" color={shared.length > 0 ? 'primary' : 'default'}>{shared.length > 0 ? `Shared with ${shared.length}` : 'Not shared'}</Badge>
             </Container>
             {device.rental && <Typography size="xxs" color="warning">Rented: what people you share it with run is paid from your credit, and keeps it from ending as idle.</Typography>}
-            {people.length === 0 && <Typography size="xxs" color="muted">Only you can use it.</Typography>}
-            {people.map((person) => (
-                <Container key={person.id} layout="flex" align="center" justify="between" gap="sm" padding="none" width="100%" wrap={false}>
-                    <Typography size="xs" truncate>{person.name}</Typography>
-                    <Button size="xs" variant="ghost" color="error" onClick={() => remove(person)}><Icon name="FiTrash2" />Remove</Button>
+            {connections.length === 0 && others.length === 0 && <Typography size="xxs" color="muted">Only you can use it. Connect with someone above to share it.</Typography>}
+            {connections.map((person) => {
+                const entry = entryOf(person);
+                return (
+                    <Container key={person._id || person.id} layout="flex" align="center" justify="between" gap="sm" padding="none" width="100%" wrap={false}>
+                        <Container layout="flex" align="center" gap="xs" padding="none" minWidth="0" wrap={false}>
+                            <Typography size="xs" truncate>{person.username}</Typography>
+                            {entry && <Badge size="xs" color="success">Can use it</Badge>}
+                        </Container>
+                        {entry
+                            ? <Button size="xs" variant="ghost" color="error" disabled={busy} onClick={() => remove(entry)}>Stop sharing</Button>
+                            : <Button size="xs" disabled={busy} onClick={() => share(person)}><Icon name="FiShare2" />Share</Button>}
+                    </Container>
+                );
+            })}
+            {others.map((entry) => (
+                <Container key={entry.id} layout="flex" align="center" justify="between" gap="sm" padding="none" width="100%" wrap={false}>
+                    <Container layout="flex" align="center" gap="xs" padding="none" minWidth="0" wrap={false}>
+                        <Typography size="xs" truncate>{entry.name}</Typography>
+                        <Badge size="xs" color="warning">Not a connection</Badge>
+                    </Container>
+                    <Button size="xs" variant="ghost" color="error" disabled={busy} onClick={() => remove(entry)}>Stop sharing</Button>
                 </Container>
             ))}
-            <Divider />
-            <Container layout="flex" align="end" gap="xs" padding="none" width="100%" wrap={false}>
-                <Input size="sm" label="Username or email" value={name} onChange={(event) => setName(event.target.value)} onKeyDown={(event) => event.key === 'Enter' && add()} width="100%" />
-                <Button size="sm" onClick={add} disabled={busy || !name.trim()}><Icon name="FiUserPlus" />Add</Button>
-            </Container>
         </Card>
     );
 };
@@ -1529,6 +1541,7 @@ const ShareCard = ({ device, onChanged }) => {
 // The Sharing section: the person's computers and who may chat on them, then the computers others share with them.
 const SharingView = ({ devices, onChanged }) => {
     const { success, error: notifyError, confirm } = useNotification();
+    const people = useConnections();
     const own = (devices || []).filter((device) => device.shareable);
     const theirs = (devices || []).filter((device) => device.shared);
 
@@ -1547,13 +1560,14 @@ const SharingView = ({ devices, onChanged }) => {
     return (
         <Container layout="flex-column" gap="lg" padding="none" width="100%">
             <Typography size="xs" color="muted">
-                People you share a computer with can chat on the models installed on it from their own Mollama account. Only you can download, remove or train models, pause it or change it. On a rented computer, what they run is paid from your credit.
+                People you are connected to can be given a computer: they can then chat on the models installed on it from their own Mollama account. Only you can download, remove or train models, pause it or change it. On a rented computer, what they run is paid from your credit.
             </Typography>
+            <ConnectionsCard note="You can share a computer only with someone you are connected to. Ask them by username; they accept from their own Connections." onChanged={() => { people.reload(); onChanged(); }} />
             {own.length === 0
                 ? <Notice title="You have no computer to share yet." text="Link one of your computers with the Mollama desktop app first." />
                 : (
                     <Container layout="grid" columns="auto" gap="lg" align="stretch" padding="none" width="100%">
-                        {own.map((device) => <ShareCard key={device.id} device={device} onChanged={onChanged} />)}
+                        {own.map((device) => <ShareCard key={device.id} device={device} connections={people.connected} onChanged={onChanged} />)}
                     </Container>
                 )}
             {theirs.length > 0 && (

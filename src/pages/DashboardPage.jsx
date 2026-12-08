@@ -3,6 +3,7 @@ import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@contexts/AuthContext';
 import { Page, Container, Card, Typography, Button, ButtonGroup, Badge, Icon, Chart, Stat, Meter } from '@components/Components';
 import { NotificationsCard } from '@components/AppNotifications';
+import ConnectionsCard from '@components/Connections';
 import { arenaService, chatService, deviceService, useActivity, onReturn } from '../client/ai.client';
 
 const gb = (megabytes) => {
@@ -346,6 +347,7 @@ const DashboardPage = () => {
 
                 <Container layout="flex-column" gap="xl" padding="none" width="100%" minWidth="0">
                     <NotificationsCard />
+                    <ConnectionsCard />
                     <Container as="section" layout="flex-column" gap="sm" padding="none" width="100%">
                         <Heading title="Things to try" />
                         {devices.length > 0 && devices.every((device) => !device.ollama?.chatCount) && <Line icon="FiDownload" title="Download your first model" note="Pick one that fits your computer." onClick={() => navigate('/models')} />}

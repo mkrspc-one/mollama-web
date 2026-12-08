@@ -28,6 +28,34 @@ export const userService = {
         return await api.get('/users/public', { params });
     },
 
+    // Connections between accounts: one person asks, the other accepts.
+    async connections(me) {
+        const [connected, asking, asked] = await Promise.all([
+            api.get(`/users/${me}/connections`, { params: { limit: 100 } }),
+            api.get('/users/connections/pending', { params: { limit: 100 } }),
+            api.get('/users/connections/sent', { params: { limit: 100 } })
+        ]);
+        return { connected: connected.data || [], asking: asking.data || [], asked: asked.data || [] };
+    },
+
+    async findPerson(name) {
+        const typed = String(name).replace(/^@/, '').trim();
+        const found = await api.get('/users/public', { params: typed.includes('@') ? { filter_email: typed.toLowerCase() } : { filter_username: typed } });
+        return (found.users || [])[0] || null;
+    },
+
+    async askToConnect(userId) {
+        return await api.post(`/users/${userId}/connect`, {});
+    },
+
+    async answerConnection(userId, action) {
+        return await api.put(`/users/${userId}/connect`, { action });
+    },
+
+    async removeConnection(userId) {
+        return await api.delete(`/users/${userId}/connect`);
+    },
+
     async getUserById(userId) {
         return await api.get(`/users/${userId}`);
     },
