@@ -200,19 +200,15 @@ export const ThemeProvider = ({ children, theme: overrideTheme }) => {
   // what is running: nothing while the system asks for reduced motion.
   const [effectChoices, setEffectChoices] = useState(savedEffects);
   const [still, setStill] = useState(wantsStill);
-  // While a model is working (set by the app), everything that moves for show is paused unless the person turned that off.
-  const [busy, setBusy] = useState(false);
   const effects = isNestedProvider ? parentContext.effects : {
     ...Object.fromEntries(EFFECTS.map((effect) => [effect.id, effect.on])),
     pageBackground: '',
     pageBackgroundLook: {},
     pageEffect: '',
     pageEffectLook: {},
-    pauseWhenBusy: true,
     ...effectChoices
   };
-  const saving = isNestedProvider ? parentContext.saving : busy && effects.pauseWhenBusy !== false;
-  const fx = isNestedProvider ? parentContext.fx : Object.fromEntries(EFFECTS.map((effect) => [effect.id, Boolean(effects[effect.id]) && !still && !saving]));
+  const fx = isNestedProvider ? parentContext.fx : Object.fromEntries(EFFECTS.map((effect) => [effect.id, Boolean(effects[effect.id]) && !still]));
   const keepEffects = (next) => {
     try { localStorage.setItem(EFFECTS_KEY, JSON.stringify(next)); } catch { /* storage may be blocked */ }
     setEffectChoices(next);
@@ -469,8 +465,6 @@ export const ThemeProvider = ({ children, theme: overrideTheme }) => {
     themes: allThemes,
     effects,
     fx,
-    saving,
-    setBusy: isNestedProvider ? parentContext.setBusy : setBusy,
     setEffect,
     setEffects,
     applyEffects,

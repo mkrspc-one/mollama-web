@@ -622,11 +622,10 @@ export const Page = forwardRef(({
     const themedEffect = effectiveTheme.themeEffect?.(pageTheme);
     const laid = chose ? effectiveTheme.effects.pageEffect : (BACKGROUND_EFFECTS.includes(themedEffect) ? themedEffect : effect || effectiveTheme.defaultEffect || null);
     const laidShape = chose ? (effectiveTheme.effects?.pageEffectLook || {}) : { tone: effectTone, intensity: effectIntensity, speed: effectSpeed, size: effectSize, fade: effectFade, motion: effectMotion };
-    // While a model is working, a moving background or effect is drawn still.
-    const laidLook = effectiveTheme.saving ? { ...laidShape, motion: 'none' } : laidShape;
+    const laidLook = laidShape;
     const backgroundClass = getBackgroundClass(themed
-        ? { background: themed, backgroundColor: fill, backgroundTone: look.tone, backgroundIntensity: look.intensity, backgroundSize: look.size, backgroundMotion: effectiveTheme.saving ? 'none' : look.motion, backgroundFade: look.fade, backgroundSpeed: look.speed, effect: laid }
-        : { background, backgroundTone: look.tone || backgroundTone, backgroundIntensity: look.intensity || backgroundIntensity, backgroundSize: look.size || backgroundSize, backgroundMotion: effectiveTheme.saving ? 'none' : look.motion || backgroundMotion, backgroundFade: look.fade || backgroundFade, backgroundSpeed: look.speed || backgroundSpeed, backgroundColor: fill, effect: laid });
+        ? { background: themed, backgroundColor: fill, backgroundTone: look.tone, backgroundIntensity: look.intensity, backgroundSize: look.size, backgroundMotion: look.motion, backgroundFade: look.fade, backgroundSpeed: look.speed, effect: laid }
+        : { background, backgroundTone: look.tone || backgroundTone, backgroundIntensity: look.intensity || backgroundIntensity, backgroundSize: look.size || backgroundSize, backgroundMotion: look.motion || backgroundMotion, backgroundFade: look.fade || backgroundFade, backgroundSpeed: look.speed || backgroundSpeed, backgroundColor: fill, effect: laid });
 
     // Pass all props to DOM
     const domProps = props;

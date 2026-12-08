@@ -118,10 +118,6 @@ export const EffectSettings = () => {
         <Container layout="flex-column" gap="md" padding="none" width="100%">
             {still && <Typography as="p" size="xs" color="muted">Your system asks for reduced motion, so none of these run until that is turned off.</Typography>}
             <Select size="sm" label="Motion" width="320px" options={PRESET_OPTIONS} value={preset} onChange={(value) => value !== 'custom' && setEffects(value)} />
-            <Container layout="flex-column" gap="xs" padding="none" width="100%">
-                <Switch size="sm" label="Pause while a model is working" checked={effects.pauseWhenBusy !== false} onChange={() => setEffect('pauseWhenBusy', effects.pauseWhenBusy === false)} />
-                <Typography as="p" size="xxs" color="muted">While a reply is being written, every effect here, the llamas and moving page backgrounds stop, so the graphics card is left to the model.</Typography>
-            </Container>
             {[...new Set(EFFECTS.map((effect) => effect.where))].map((where) => (
                 <Card key={where} layout="flex-column" gap="sm" padding="md" width="100%">
                     <Typography as="h3" size="sm" weight="semibold">{where}</Typography>

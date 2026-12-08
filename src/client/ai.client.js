@@ -670,7 +670,6 @@ export const chatService = {
 
     stop: (id) => api.post(`/chats/${id}/stop`, {}),
     answerSave: (id, save, answer) => api.post(`/chats/${id}/saves/${save}`, { answer }, { timeout: 180000 }),
-    plan: (id, content) => api.post(`/chats/${id}/plan`, { content }, { timeout: 90000 }),
     asset: (address) => api.get(String(address).replace(/^\/api\/v1/, ''), { responseType: 'blob', timeout: 120000 }),
     saveFile: (id, save, index) => api.get(`/chats/${id}/saves/${save}/files/${index}`, { responseType: 'blob', timeout: 180000 }),
     answerPermission: (id, question, answer) => api.post(`/chats/${id}/permission`, { id: question, answer }),
