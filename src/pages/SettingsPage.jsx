@@ -12,6 +12,7 @@ import { authService } from '../client/auth.client';
 import { userService } from '../client/user.client';
 import { themeService } from '../client/theme.client';
 import { deviceService, describeError } from '../client/ai.client';
+import { appService } from '../client/app.client';
 import { listFontKeys, ensureFontsLoaded } from '@styles/font.registry';
 import { GALLERY_THEMES } from '@styles/theme.gallery';
 
@@ -989,8 +990,118 @@ const AppearanceTab = ({ user }) => {
     );
 };
 
+// What Mollama installs on each computer by itself, and what a chat may do without asking. Nothing here is asked about
+// anywhere else: an install happens when it is needed, unless its switch here is off.
+const INSTALL_PARTS = [
+    ['ollama', 'Ollama', 'Runs the models. Switched off, Mollama does not install it; one already installed is left as it is.'],
+    ['pooling', 'Pooling (llama.cpp)', 'Lets this computer share one model with your others. Switched off, it is removed.'],
+    ['training', 'Training kit', 'Python, PyTorch and Soup, about 5 GB, for teaching a model on this computer. Switched off, it is removed.']
+];
+const ALLOWANCE_PARTS = [
+    ['save', 'Keep what a model makes in my files', 'Files a reply makes are saved to your FilesystemOne folder at once, without the Save button.'],
+    ['programs', 'Let a program read the files a chat names', 'A program a model writes reads the files it names without asking first.'],
+    ['act', 'Let a model act in my connected tools', 'Sending, posting or changing things in tools you connected happens without asking. Only turn this on if you trust every model you use.']
+];
+const installLine = (part, installed) => {
+    if (!installed) return 'Not reported yet: the computer is offline or its desktop app is older.';
+    const now = installed[part] || {};
+    if (part === 'ollama') return now.running ? 'Installed and running.' : now.installed ? 'Installed, not running.' : now.installer ? 'Not installed. Installed when needed.' : 'Not installed. This system installs Ollama with a command from ollama.com.';
+    if (part === 'training' && now.supported === false) return now.detail || 'Training is not possible on this computer.';
+    return now.ready ? `Installed, ${now.mb >= 1024 ? `${(now.mb / 1024).toFixed(1)} GB` : `${now.mb} MB`}.` : 'Not installed. Installed when needed.';
+};
+const InstallsTab = () => {
+    const { success, error: notifyError, confirm } = useNotification();
+    const [devices, setDevices] = useState(null);
+    const [allowed, setAllowed] = useState([]);
+    const [chats, setChats] = useState(0);
+    const [busy, setBusy] = useState(false);
+    const load = useCallback(() => {
+        deviceService.listDevices().then((answer) => setDevices((answer.devices || []).filter((device) => device.installs)), () => setDevices([]));
+        deviceService.allowances().then((answer) => { setAllowed(answer.allowed || []); setChats(answer.chats || 0); }, () => {});
+    }, []);
+    useEffect(() => { load(); }, [load]);
+    useEffect(() => appService.onNotification('device:changed', load), [load]);
+
+    const switchPart = async (device, part, on) => {
+        if (!on && part !== 'ollama' && !(await confirm(`Switch off ${INSTALL_PARTS.find((one) => one[0] === part)[1]} on ${device.name}? It is removed from that computer.`, { confirmLabel: 'Switch off', color: 'error' }))) return;
+        setBusy(true);
+        try {
+            await deviceService.setInstalls(device.id, { [part]: on });
+            load();
+        } catch (error) {
+            notifyError(failText(error, 'That could not be changed.'));
+        } finally {
+            setBusy(false);
+        }
+    };
+    const switchAllowance = async (name, on) => {
+        if (on && name === 'act' && !(await confirm('Let every model act in your connected tools without asking? It can send, post and change things in your name.', { confirmLabel: 'Allow', color: 'error' }))) return;
+        const next = on ? [...new Set([...allowed, name])] : allowed.filter((one) => one !== name);
+        try {
+            setAllowed((await deviceService.setAllowances(next)).allowed);
+        } catch (error) {
+            notifyError(failText(error, 'That could not be changed.'));
+        }
+    };
+    const forgetChats = async () => {
+        try {
+            const answer = await deviceService.forgetChatAllowances();
+            success(`Forgotten in ${answer.chats} ${answer.chats === 1 ? 'chat' : 'chats'}.`);
+            load();
+        } catch (error) {
+            notifyError(failText(error, 'That could not be changed.'));
+        }
+    };
+
+    return (
+        <Container layout="flex-column" gap="3xl" padding="none" width="100%" maxWidth="960px">
+            <Section title="Installed by Mollama" note="The desktop app installs what a computer needs when it is needed, without asking. Switch a part off to keep it off a computer.">
+                {devices === null && <CircularProgress size="sm" />}
+                {devices?.length === 0 && <Typography size="xs" color="muted">No computer of yours is linked yet. Install the desktop app on one to see it here.</Typography>}
+                {devices?.map((device) => (
+                    <Card key={device.id} layout="flex-column" gap="sm" padding="lg" width="100%" hover={false}>
+                        <Container layout="flex" align="center" gap="sm" padding="none" width="100%">
+                            <Typography as="h3" size="sm" weight="semibold">{device.name}</Typography>
+                            <Badge size="xs" color={device.online ? 'success' : 'default'}>{device.online ? 'Online' : 'Offline'}</Badge>
+                        </Container>
+                        {INSTALL_PARTS.map(([part, label, note]) => (
+                            <Container key={part} layout="flex" align="start" justify="between" gap="md" padding="none" width="100%" wrap={false}>
+                                <Container layout="flex-column" gap="none" padding="none" minWidth="0">
+                                    <Typography size="xs" weight="semibold">{label}</Typography>
+                                    <Typography size="xxs" color="muted">{note}</Typography>
+                                    <Typography size="xxs">{installLine(part, device.installed)}</Typography>
+                                </Container>
+                                <Switch size="sm" checked={device.installs[part] !== false} disabled={busy} onChange={() => switchPart(device, part, device.installs[part] === false)} aria-label={`${label} on ${device.name}`} />
+                            </Container>
+                        ))}
+                    </Card>
+                ))}
+            </Section>
+            <Section title="What a chat may do without asking" note="These hold in every chat. A chat's own Always in this chat answers stay as they were.">
+                <Card layout="flex-column" gap="sm" padding="lg" width="100%" hover={false}>
+                    {ALLOWANCE_PARTS.map(([name, label, note]) => (
+                        <Container key={name} layout="flex" align="start" justify="between" gap="md" padding="none" width="100%" wrap={false}>
+                            <Container layout="flex-column" gap="none" padding="none" minWidth="0">
+                                <Typography size="xs" weight="semibold">{label}</Typography>
+                                <Typography size="xxs" color={name === 'act' ? 'warning' : 'muted'}>{note}</Typography>
+                            </Container>
+                            <Switch size="sm" checked={allowed.includes(name)} onChange={() => switchAllowance(name, !allowed.includes(name))} aria-label={label} />
+                        </Container>
+                    ))}
+                    <Divider />
+                    <Container layout="flex" align="center" justify="between" gap="md" padding="none" width="100%">
+                        <Typography size="xs" color="muted">{chats === 0 ? 'No chat has an Always in this chat answer.' : `${chats} ${chats === 1 ? 'chat has' : 'chats have'} an Always in this chat answer.`}</Typography>
+                        <Button size="xs" variant="ghost" color="error" disabled={chats === 0} onClick={forgetChats}>Forget them</Button>
+                    </Container>
+                </Card>
+            </Section>
+        </Container>
+    );
+};
+
 const TABS = [
     { id: 'ai', label: 'AI and Ollama', icon: 'FiCpu', note: 'Connection and running models' },
+    { id: 'installs', label: 'Installs and permissions', icon: 'FiDownload', note: 'What Mollama installs, and what a chat may do without asking' },
     { id: 'appearance', label: 'Appearance', icon: 'FiDroplet', note: 'Themes' },
     { id: 'account', label: 'Account', icon: 'FiUser', note: 'Profile and password' },
     { id: 'security', label: 'Security', icon: 'FiShield', note: 'Two-step sign-in and devices' },
@@ -1019,6 +1130,7 @@ const SettingsPage = () => {
             </ButtonGroup>
 
             {tab === 'ai' && <AiTab />}
+            {tab === 'installs' && <InstallsTab />}
             {tab === 'appearance' && <AppearanceTab user={user} />}
             {tab === 'account' && <AccountTab user={user} />}
             {tab === 'account' && (

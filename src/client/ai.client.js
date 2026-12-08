@@ -354,6 +354,10 @@ export const deviceService = {
     usage: (days = 14) => api.get(`/usage?days=${days}`),
     checkPools: () => api.post('/devices/pools/check', {}),
     setPoolRole: (id, role) => api.put(`/devices/${id}/pool`, { role }),
+    setInstalls: (id, choices) => api.put(`/devices/${id}/installs`, choices),
+    allowances: () => api.get('/allowances'),
+    setAllowances: (allowed) => api.put('/allowances', { allowed }),
+    forgetChatAllowances: () => api.delete('/allowances/chats'),
     // The computers plus the online services a person has connected, for choosing where a chat's model runs.
     listPickable: () => api.get('/devices?with=online'),
     linkDevice: (details) => api.post('/devices/link', details),

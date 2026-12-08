@@ -263,7 +263,7 @@ const PLACES = [
 ];
 
 const STEPS = [
-    ['Install Ollama', 'One installer. Mollama finds it by itself.'],
+    ['Install the desktop app', 'It sets up Ollama for you and links this computer to your account.'],
     ['Pick a model', 'Choose from the ones that fit and press Download.'],
     ['Ask', 'Open Chat and type. Nothing to configure first.']
 ];
