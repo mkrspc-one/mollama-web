@@ -1,4 +1,5 @@
 import React, { forwardRef, useEffect, useLayoutEffect, useMemo, useRef } from 'react';
+import AsciiEffect, { ASCII_EFFECTS } from './AsciiEffect';
 import { ThemeProvider, useTheme } from '@contexts/ThemeContext';
 import Typography from './Typography';
 import Container from './Container';
@@ -35,7 +36,7 @@ export const BACKGROUNDS = [...BACKGROUND_PATTERNS, ...BACKGROUND_DYNAMIC, ...BA
 // Effects are a second layer over the background, still behind the content (the `effect` prop): any effect goes
 // with any background. Meteors cross it on their own, the trail follows the pointer, and the last three are
 // WebGL (below).
-export const BACKGROUND_EFFECTS = ['meteors', 'trail', 'silk', 'ripples', 'sparks', 'flicker', 'warp', 'globe'];
+export const BACKGROUND_EFFECTS = ['meteors', 'trail', 'silk', 'ripples', 'sparks', 'flicker', 'warp', 'globe', 'llamas', 'flowers'];
 
 // Where the pointer is over an element with the trail effect, kept in two variables on its effect layer (not on
 // the element, whose every child would be restyled), written once a frame.
@@ -83,7 +84,7 @@ const pick = (value, allowed, fallback) => (allowed.includes(value) ? value : fa
  * backgroundSize      scale of the repeating pattern
  * backgroundMotion    'drift' scrolls a pattern, 'pulse' breathes it, 'none' stops any animation
  * backgroundSpeed     'slow', 'normal' or 'fast': how long one loop of a moving background takes
- * effect              a second layer over the background: 'meteors', 'trail', 'silk', 'ripples', 'sparks', 'flicker', 'warp', 'globe'
+ * effect              a second layer over the background: 'meteors', 'trail', 'silk', 'ripples', 'sparks', 'flicker', 'warp', 'globe', 'llamas', 'flowers'
  * backgroundFade      fades the background out: 'radial' toward the edges, 'radial-inverse' toward a clear centre,
  *                     'top' / 'bottom' / 'left' / 'right' toward that side, 'center' from the left and right
  *                     edges toward a clear middle
@@ -432,6 +433,7 @@ export const BackgroundEffect = ({ effect, tone = 'auto', intensity = null, spee
             {drawn && <canvas ref={ref} className="bg-canvas" />}
             {effect === 'meteors' && <span className="bg-sky"><i /><i /><i /><i /><i /><i /><i /><i /></span>}
             {effect === 'trail' && <><i className="bg-dot" /><i className="bg-dot" /><i className="bg-dot" /></>}
+            {ASCII_EFFECTS.includes(effect) && <AsciiEffect kind={effect} look={[intensity, speed, size, motion, tone].join('|')} />}
         </span>
     );
 };
@@ -485,7 +487,7 @@ export const Page = forwardRef(({
     backgroundMotion = null, // 'drift', 'pulse', or 'none' to stop an animated background
     backgroundFade = 'none', // 'none', 'radial', 'radial-inverse', 'top', 'bottom', 'left', 'right', 'center'
     backgroundSpeed = 'normal', // 'slow', 'normal', 'fast': how long one loop of a moving background takes
-    effect = null, // A second layer over the background: 'meteors', 'trail', 'silk', 'ripples', 'sparks', 'flicker', 'warp', 'globe'
+    effect = null, // A second layer over the background: 'meteors', 'trail', 'silk', 'ripples', 'sparks', 'flicker', 'warp', 'globe', 'llamas', 'flowers'
     effectTone = 'auto', // The effect's own tone ('auto' takes the background's)
     effectIntensity = null, // The effect's own strength: 'subtle', 'medium', 'strong' (null takes the background's)
     effectSpeed = 'normal', // 'slow', 'normal', 'fast'
@@ -614,12 +616,17 @@ export const Page = forwardRef(({
     const chosen = effectiveTheme.effects?.pageBackground;
     const themed = BACKGROUNDS.includes(chosen) ? chosen : effectiveTheme.themeBackground(pageTheme);
     // How the person set them (tone, strength, size, fade, animation, speed) goes with what they chose.
+    // With none chosen, a theme that names an effect (its `--page-effect`) gives it to every page, then the page's own,
+    // then the app's (`defaultEffect`, from ThemeContext).
     const chose = BACKGROUND_EFFECTS.includes(effectiveTheme.effects?.pageEffect);
-    const laid = chose ? effectiveTheme.effects.pageEffect : effect;
-    const laidLook = chose ? (effectiveTheme.effects?.pageEffectLook || {}) : { tone: effectTone, intensity: effectIntensity, speed: effectSpeed, size: effectSize, fade: effectFade, motion: effectMotion };
+    const themedEffect = effectiveTheme.themeEffect?.(pageTheme);
+    const laid = chose ? effectiveTheme.effects.pageEffect : (BACKGROUND_EFFECTS.includes(themedEffect) ? themedEffect : effect || effectiveTheme.defaultEffect || null);
+    const laidShape = chose ? (effectiveTheme.effects?.pageEffectLook || {}) : { tone: effectTone, intensity: effectIntensity, speed: effectSpeed, size: effectSize, fade: effectFade, motion: effectMotion };
+    // While a model is working, a moving background or effect is drawn still.
+    const laidLook = effectiveTheme.saving ? { ...laidShape, motion: 'none' } : laidShape;
     const backgroundClass = getBackgroundClass(themed
-        ? { background: themed, backgroundColor: fill, backgroundTone: look.tone, backgroundIntensity: look.intensity, backgroundSize: look.size, backgroundMotion: look.motion, backgroundFade: look.fade, backgroundSpeed: look.speed, effect: laid }
-        : { background, backgroundTone: look.tone || backgroundTone, backgroundIntensity: look.intensity || backgroundIntensity, backgroundSize: look.size || backgroundSize, backgroundMotion: look.motion || backgroundMotion, backgroundFade: look.fade || backgroundFade, backgroundSpeed: look.speed || backgroundSpeed, backgroundColor: fill, effect: laid });
+        ? { background: themed, backgroundColor: fill, backgroundTone: look.tone, backgroundIntensity: look.intensity, backgroundSize: look.size, backgroundMotion: effectiveTheme.saving ? 'none' : look.motion, backgroundFade: look.fade, backgroundSpeed: look.speed, effect: laid }
+        : { background, backgroundTone: look.tone || backgroundTone, backgroundIntensity: look.intensity || backgroundIntensity, backgroundSize: look.size || backgroundSize, backgroundMotion: effectiveTheme.saving ? 'none' : look.motion || backgroundMotion, backgroundFade: look.fade || backgroundFade, backgroundSpeed: look.speed || backgroundSpeed, backgroundColor: fill, effect: laid });
 
     // Pass all props to DOM
     const domProps = props;

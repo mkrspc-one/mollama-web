@@ -3,6 +3,7 @@ import { Navigate, useNavigate } from 'react-router-dom';
 import { useAuth } from '@contexts/AuthContext';
 import { useNotification } from '@contexts/NotificationContext';
 import { Page, Container, Card, Button, ButtonGroup, Typography, Icon, Badge, Input, Select, Divider, Data, Flow, TreeView, ProgressBar, Chart, ScrollScene, SceneStep, SceneSteps, ScrollTrack, ScrollAway, ScrollRail } from '@components/Components';
+import { LabPreview } from './ModelsPage';
 import { deviceService, modelService, desktopService, describeError, useActivity } from '../client/ai.client';
 import { CopyButton } from './ChatPage';
 
@@ -122,8 +123,7 @@ const DEMOS = [
 const STORY = [
     { id: 'top', label: 'Ask' },
     { id: 'does', label: 'What it does' },
-    { id: 'yours', label: 'Stays yours' },
-    { id: 'where', label: 'Where it runs' },
+    { id: 'where', label: 'Stays yours, runs anywhere' },
     { id: 'fit', label: 'What fits' },
     { id: 'more', label: 'What else' },
     { id: 'start', label: 'Get started' }
@@ -135,7 +135,10 @@ const FEATURES = [
     { icon: 'FiFileText', title: 'Answers from your documents', text: 'Attach a PDF, Word document or spreadsheet, however long. A long one is searched, and the reply is sent only the passages that answer.' },
     { icon: 'FiSearch', title: 'Web search with checked links', text: 'Mollama opens each page a search finds and test-loads each file, and a model may only show the ones that worked.' },
     { icon: 'FiCpu', title: 'Every model that fits', text: 'Ollama\'s library and Hugging Face in one list, each model marked by whether it fits your graphics card and memory.' },
-    { icon: 'FiHardDrive', title: 'Your files, one account', text: 'The same sign-in opens your FilesystemOne files: attach them to a chat, and save what a reply makes back to them.' }
+    { icon: 'FiHardDrive', title: 'Your files, one account', text: 'The same sign-in opens your FilesystemOne files: attach them to a chat, and save what a reply makes back to them.' },
+    { icon: 'FiStar', title: 'Frontier models when you want them', text: 'Add your own key for Claude, GPT, Gemini and others, or run large open models online, in the same chat as your local ones.' },
+    { icon: 'FiZap', title: 'Rent a graphics card', text: 'When your own hardware is not enough, rent a card by the hour from your credit. It ends by itself when idle or at its limit.' },
+    { icon: 'FiUsers', title: 'Share with people you trust', text: "Connect with someone and let them chat on your computer's models, while only you manage what is on it." }
 ];
 
 // The lines typed under the hero's heading.
@@ -144,19 +147,21 @@ const PITCH = [
     'Get tables, charts, diagrams and 3D models back, not only text.',
     'Ask about your files: the desktop app searches your folders for free.',
     'Let several models work on one project, each checking the others.',
-    'Teach a model from a book, on your own graphics card.'
+    'Teach a model from a book, on your own graphics card.',
+    'Bring in frontier models with your own key when you need them.',
+    'Rent a graphics card by the hour when yours is not enough.'
 ];
 
 const SCENE = [
     {
         icon: 'FiBarChart2',
         title: 'Replies you can use',
-        text: 'Tables, diagrams, charts, 3D models and whole pages come back as well as text, drawn in the app and ready to save to your files. Try the examples.'
+        text: 'Tables, charts, diagrams and 3D models come back, not only text. Try one.'
     },
     {
         icon: 'FiBookOpen',
         title: 'Skills that do the work',
-        text: 'Turn skills on for a chat: write a Word document, build a 3D part to size, draw a working figure, look up a medicine. A model opens the one a request needs.',
+        text: 'Turn on a skill and the model can write a Word file, build a 3D part or look up a medicine.',
         visual: () => (
             <Container layout="flex-column" gap="xs" padding="none" width="100%" wrap={false}>
                 {[['CadSmith Make Model', '3D parts from a script, measured and checked', 'FiBox'], ['Word documents', 'Made, checked and saved to your files', 'FiFileText'], ['Hairline figures', 'Drawings that answer the pointer', 'FiPenTool'], ['Drug interactions', 'Looked up in public medical sources', 'FiActivity']].map(([name, note, icon]) => (
@@ -175,7 +180,7 @@ const SCENE = [
     {
         icon: 'FiFolder',
         title: 'Answers from your own files',
-        text: 'Choose folders on your computer and the desktop app searches them for free. Each passage a reply uses comes with the file it came from.',
+        text: 'Pick folders on your computer. Replies quote them and name the file.',
         visual: () => (
             <Container layout="flex-column" gap="sm" padding="none" width="100%" wrap={false}>
                 <Container layout="flex" justify="end" padding="none" width="100%" wrap={false}>
@@ -209,46 +214,40 @@ const SCENE = [
     {
         icon: 'FiGitMerge',
         title: 'Models that work together',
-        text: 'In the Arena you draw a plan of steps. Each step runs on the model you choose, reviewers check its work, and a master model writes the final answer.',
+        text: 'Draw a plan in the Arena. Each step runs on the model you choose, and a reviewer sends weak work back.',
         visual: () => (
             <Flow
-                height="280px"
+                height="min(62svh, 560px)"
                 toolbar={false}
                 controls={false}
                 connectable={false}
                 deletable={false}
                 enableNodeCreation={false}
                 nodes={[
-                    node('research', 'Research', 0, 0, 'primary'),
-                    node('write', 'Write', 0.7, 0, 'secondary'),
-                    node('review', 'Review', 1.4, 0, 'warning', 'diamond'),
-                    node('final', 'Final answer', 2.2, 0, 'success', 'circle')
+                    node('master', 'Master: Qwen 27B plans the work', 0, 2, 'tertiary'),
+                    node('prices', 'Find the prices: Qwen 9B', 1.2, 0.4, 'primary'),
+                    node('reviews', 'Read the reviews: Gemma 12B', 1.2, 2, 'primary'),
+                    node('notes', 'Read my notes: Llama 8B', 1.2, 3.6, 'primary'),
+                    node('write', 'Write the comparison: Mistral 12B', 2.4, 2, 'primary'),
+                    node('check', 'Check every fact: Phi 14B', 3.6, 2, 'secondary'),
+                    node('you', 'You approve', 3.75, 0.2, 'neutral', 'diamond'),
+                    node('final', 'Final answer', 4.7, 0.1, 'success', 'circle')
                 ]}
-                edges={[edge('research', 'write'), edge('write', 'review'), edge('review', 'final', 'accepted')]}
+                edges={[
+                    edge('master', 'prices'), edge('master', 'reviews'), edge('master', 'notes'),
+                    edge('prices', 'write'), edge('reviews', 'write'), edge('notes', 'write'),
+                    edge('write', 'check'),
+                    { ...edge('check', 'write', 'sent back with reasons', 'bottom', 'bottom'), animated: true },
+                    edge('check', 'you', 'accepted', 'top', 'bottom'), edge('you', 'final')
+                ]}
             />
         )
     },
     {
         icon: 'FiAward',
         title: 'Teach a model from a book',
-        text: 'In the Training Lab a helper model writes lessons from your book, your graphics card trains the model on them, and an exam asks it before and after.',
-        visual: () => (
-            <Flow
-                height="280px"
-                toolbar={false}
-                controls={false}
-                connectable={false}
-                deletable={false}
-                enableNodeCreation={false}
-                nodes={[
-                    node('book', 'Your book', 0, 0, 'primary'),
-                    node('helper', 'Helper writes lessons', 0.8, 0, 'secondary'),
-                    node('train', 'Your card trains', 1.7, 0, 'tertiary'),
-                    node('exam', 'Exam: before and after', 2.6, 0, 'success', 'circle')
-                ]}
-                edges={[edge('book', 'helper'), edge('helper', 'train'), edge('train', 'exam')]}
-            />
-        )
+        text: 'Give the Lab a book. It writes the lessons, trains the model on your own card and tests it. Press a step.',
+        visual: (on) => <LabPreview height="min(60svh, 540px)" playing={on} />
     }
 ];
 
@@ -257,8 +256,10 @@ const PLACES = [
     { icon: 'FiMonitor', title: 'This computer', text: 'The desktop app links it to your account, and Mollama shows which models fit its graphics card and memory.' },
     { icon: 'FiServer', title: 'All your computers', text: 'Every computer with the desktop app is one choice away in any chat, at home or at work.' },
     { icon: 'FiLayers', title: 'Pooled as one', text: 'Computers on the same home network or cable can lend their memory, so a model larger than any one of them can run.' },
-    { icon: 'FiZap', title: 'A rented graphics card', text: 'Rent a card by the hour from your credit, ended by itself when idle or at its limit.', soon: true },
-    { icon: 'FiCloud', title: 'Open models online', text: 'Run large open models online from your credit, for when your own computers are not enough.', soon: true }
+    { icon: 'FiUsers', title: "A friend's computer", text: "Someone you are connected to can let you chat on their computer's models. They keep control of it." },
+    { icon: 'FiZap', title: 'A rented graphics card', text: 'Rent a card by the hour from your credit, from small to several cards at once. It ends by itself when idle or at its limit.', soon: 'Early access' },
+    { icon: 'FiCloud', title: 'Open models online', text: 'Run large open models online from your credit, for when your own computers are not enough.', soon: 'Early access' },
+    { icon: 'FiStar', title: 'Frontier models', text: 'Add your own key for Claude, GPT, Gemini, Mistral, DeepSeek and others, and pick them in the same chat.' }
 ];
 
 const STEPS = [
@@ -314,7 +315,7 @@ const HELP = [
 
 const Wordmark = () => (
     <Container layout="flex" align="center" gap="xs" padding="none" wrap={false}>
-        <Icon name="FiCpu" size="md" color="primary" />
+        <Icon name="llamas" size="lg" color="primary" />
         <Typography size="md" weight="bold" font="secondary">Mollama</Typography>
     </Container>
 );
@@ -665,9 +666,6 @@ const HomePage = () => {
             <Container layout="flex-column" gap="none" padding="none" width="100%" wrap={false}>
             <ScrollAway>
                 <Container as="section" id="top" layout="flex-column" align="center" justify="center" gap="xl" padding="none" width="100%" minHeight="calc(100svh - 140px)" wrap={false}>
-                    <Container padding="none" reveal="blur">
-                        <Badge size="sm" color="secondary">Local AI, no command line</Badge>
-                    </Container>
                     <Container padding="none" maxWidth="940px" reveal="up" revealDelay={1}>
                         <Typography as="h1" size="4xl" weight="extrabold" font="secondary" align="center">
                             Ask your own computer,{' '}
@@ -710,10 +708,10 @@ const HomePage = () => {
                 </Container>
             </ScrollAway>
 
-            <ScrollScene id="does" length={SCENE.length * 0.5 + 1} steps={SCENE.length} lead={0.3} label="What Mollama does">
+            <ScrollScene id="does" bleed length={SCENE.length * 0.6 + 1} steps={SCENE.length} lead={0.3} label="What Mollama does">
                 {({ step, go }) => (
-                    <Container layout="grid" columns={2} gap="2xl" align="center" padding="none" width="100%">
-                        <Container layout="flex-column" gap="lg" padding="none" minWidth="0" wrap={false}>
+                    <Container layout="flex" gap="2xl" align="center" padding="none" width="100%">
+                        <Container layout="flex-column" gap="lg" padding="none" width="min(340px, 100%)" minWidth="0" wrap={false}>
                             <ButtonGroup size="sm" justify="start">
                                 {SCENE.map((item, index) => (
                                     <Button key={item.title} size="sm" selected={index === step} title={item.title} aria-label={item.title} onClick={() => go(index)}>
@@ -733,7 +731,7 @@ const HomePage = () => {
                                 ))}
                             </SceneSteps>
                         </Container>
-                        <Card layout="flex-column" gap="md" padding="lg" width="100%" minWidth="0" hover={false} wrap={false}>
+                        <Card layout="flex-column" justify="center" gap="md" padding="lg" flexFill minWidth="min(100%, 420px)" minHeight="min(68svh, 640px)" hover={false} wrap={false}>
                             <SceneSteps>
                                 <SceneStep at={0}>
                                     <Container layout="flex-column" gap="sm" padding="none" width="100%" minWidth="0" wrap={false}>
@@ -767,7 +765,7 @@ const HomePage = () => {
                                     </Container>
                                 </SceneStep>
                                 {SCENE.slice(1).map((item, index) => (
-                                    <SceneStep key={item.title} at={index + 1}>{item.visual()}</SceneStep>
+                                    <SceneStep key={item.title} at={index + 1}>{item.visual(step === index + 1)}</SceneStep>
                                 ))}
                             </SceneSteps>
                         </Card>
@@ -776,24 +774,27 @@ const HomePage = () => {
             </ScrollScene>
             </Container>
 
-            <Container as="section" id="yours" layout="flex" justify="center" padding="none" width="100%" wrap={false}>
-                <Container padding="none" maxWidth="900px">
-                    <Typography as="h2" size="3xl" weight="semibold" font="secondary" margin="none" width="100%" animation="scroll-words">
-                        Your questions, your files and your models stay on machines you own. Mollama makes them as easy to use as any online assistant, and does more with them.
-                    </Typography>
-                </Container>
-            </Container>
-
-            <ScrollTrack id="where" pace={0.6} lead={0.3} label="Where a model can run">
+            <ScrollTrack
+                id="where"
+                pace={0.6}
+                label="Where a model can run"
+                head={(
+                    <Container padding="none" maxWidth="980px">
+                        <Typography as="h2" size="2xl" weight="semibold" font="secondary" margin="none" width="100%" animation="scroll-words">
+                            Your questions, your files and your models stay on machines you own. Mollama makes them as easy to use as any online assistant, and does more with them.
+                        </Typography>
+                    </Container>
+                )}
+            >
                 <Container layout="flex-column" justify="center" gap="sm" padding="none" width="min(380px, 78vw)" wrap={false}>
                     <Typography as="h2" size="2xl" weight="semibold" font="secondary">Wherever the model runs</Typography>
-                    <Typography as="p" size="md" color="muted" margin="none">One chat, and the model runs where you choose: this computer, another of yours, several at once, or online.</Typography>
+                    <Typography as="p" size="md" color="muted" margin="none">Local first: this computer, your others, several pooled as one, or a friend's. When you need more, a rented card or a frontier model, in the same chat.</Typography>
                 </Container>
                 {PLACES.map((place) => (
-                    <Card key={place.title} layout="flex-column" gap="sm" padding="lg" width="min(340px, 78vw)" minHeight="min(46svh, 360px)" wrap={false}>
+                    <Card key={place.title} layout="flex-column" gap="sm" padding="lg" width="min(340px, 78vw)" minHeight="min(44svh, 360px)" wrap={false}>
                         <Container layout="flex" align="center" justify="between" gap="sm" padding="none" width="100%" wrap={false}>
                             <Icon name={place.icon} size="lg" color="primary" />
-                            {place.soon && <Badge size="xs" color="warning">Coming soon</Badge>}
+                            {place.soon && <Badge size="xs" color="warning">{place.soon}</Badge>}
                         </Container>
                         <Typography as="h3" size="lg" weight="semibold">{place.title}</Typography>
                         <Typography size="sm" color="muted">{place.text}</Typography>
@@ -805,7 +806,7 @@ const HomePage = () => {
                 <Calculator user={user} />
             </Container>
 
-            <Section id="more" title="What Mollama adds to a local model" lead="Everything a local model needs to be useful, in one app you run yourself.">
+            <Section id="more" title="What Mollama adds to a local model" lead="Local models first, with everything else you need around them, in one app you run yourself.">
                 <Container layout="grid" columns={3} gap="xl" padding="none" width="100%">
                     {FEATURES.map((item, index) => (
                         <Container key={item.title} layout="flex" align="start" gap="sm" padding="none" minWidth="0" wrap={false} reveal="up" revealDelay={index % 3}>
@@ -838,7 +839,7 @@ const HomePage = () => {
             </Section>
 
             <Container as="section" layout="flex-column" align="center" gap="lg" padding="xl" width="100%" wrap={false} reveal="scale">
-                <Typography as="h2" size="3xl" weight="bold" font="secondary" align="center">Ask your own computer.</Typography>
+                <Typography as="h2" size="3xl" weight="bold" font="secondary" align="center">Put the computers you own to work.</Typography>
                 <Typography as="p" size="md" color="muted" align="center" margin="none">Mollama is a web app for Ollama, with a desktop app for Windows, macOS and Linux.</Typography>
                 <Container layout="flex" align="center" justify="center" gap="sm" padding="none">
                     <Button size="lg" color="secondary" variant="solid" onClick={() => navigate(start)}>{mainAction}</Button>

@@ -1382,3 +1382,21 @@
     opacity: 0.5;
     cursor: not-allowed;
 }
+
+/* ASCII effects (AsciiEffect.jsx): llamas and flowers drawn in characters. The layer's tone colours every piece;
+   with none, each piece keeps a colour of the theme's own. Strength is how much shows, and a fade cuts it as it cuts
+   the pattern. */
+.bg-effect > .ascii-layer { position: absolute; inset: 0; overflow: hidden; font: 700 var(--ascii-size, 9px)/1 ui-monospace, SFMono-Regular, Menlo, Consolas, monospace; opacity: 0.75; }
+.bg-effect.bg-size-sm > .ascii-layer { --ascii-size: 7px; }
+.bg-effect.bg-size-lg > .ascii-layer { --ascii-size: 12px; }
+.bg-effect.bg-intensity-subtle > .ascii-layer { opacity: 0.45; }
+.bg-effect.bg-intensity-medium > .ascii-layer { opacity: 0.75; }
+.bg-effect.bg-intensity-strong > .ascii-layer { opacity: 1; }
+.bg-effect[class*="bg-fade-"] > .ascii-layer { -webkit-mask-image: var(--bg-fade); mask-image: var(--bg-fade); }
+.ascii-layer > .ascii-piece { position: absolute; left: 0; top: 0; margin: 0; padding: 0; border: 0; background: none; font: inherit; letter-spacing: 0; white-space: pre; transform-origin: 50% 100%; will-change: transform, opacity; user-select: none; opacity: 0; color: var(--text-color); }
+.ascii-layer > .ascii-primary { color: var(--primary-color); }
+.ascii-layer > .ascii-secondary { color: var(--secondary-color); }
+.ascii-layer > .ascii-tertiary { color: var(--tertiary-color); }
+.ascii-layer > .ascii-warning { color: var(--warning-color); }
+.ascii-layer > .ascii-stem { color: var(--success-color); }
+.bg-effect[class*="bg-tone-"] > .ascii-layer > .ascii-piece { color: var(--bg-tone); }

@@ -77,15 +77,32 @@ injectThemes(GALLERY_THEMES);
 
 // The background a theme gives every page: its `--page-background`, the name of one of Page's backgrounds, or 'none'
 // for clear pages. Empty when the theme sets none, and each page keeps its own. Page draws it.
+// What a theme itself sets for a variable. The probe stands in a wrapper that resets it, so a value is never
+// inherited from the theme on screen (on <body>) by a theme that sets none.
+const themeValue = (name, variable) => {
+  const wrapper = document.createElement('div');
+  wrapper.hidden = true;
+  wrapper.style.setProperty(variable, 'initial');
+  const probe = document.createElement('div');
+  probe.className = `theme-${name}`;
+  wrapper.appendChild(probe);
+  document.body.appendChild(wrapper);
+  const value = getComputedStyle(probe).getPropertyValue(variable).trim();
+  wrapper.remove();
+  return value;
+};
 const backgrounds = new Map();
+const effectsOf = new Map();
+// The same for an effect laid over every page: its `--page-effect`.
+const themeEffect = (name) => {
+  if (!effectsOf.has(name)) {
+    effectsOf.set(name, themeValue(name, '--page-effect'));
+  }
+  return effectsOf.get(name);
+};
 const themeBackground = (name) => {
   if (!backgrounds.has(name)) {
-    const probe = document.createElement('div');
-    probe.className = `theme-${name}`;
-    probe.hidden = true;
-    document.body.appendChild(probe);
-    backgrounds.set(name, getComputedStyle(probe).getPropertyValue('--page-background').trim());
-    probe.remove();
+    backgrounds.set(name, themeValue(name, '--page-background'));
   }
   return backgrounds.get(name);
 };
@@ -128,7 +145,8 @@ export const EFFECTS = [
   { id: 'railSlide', where: 'Pages', kind: 'subtle', label: 'Section buttons slide out', note: 'A chosen section\'s own buttons slide out from beside it.', on: true },
   { id: 'railGlide', where: 'Pages', kind: 'subtle', label: 'Section buttons make room', note: 'The first column glides aside instead of stepping.', on: true },
   { id: 'pageEnter', where: 'Pages', kind: 'lively', label: 'Pages fade in', note: 'Every page fades in as it opens.', on: false },
-  { id: 'pageCross', where: 'Pages', kind: 'dramatic', label: 'Pages cross-fade', note: 'Going from one page to another fades the old into the new, from the navigation menu.', on: false }
+  { id: 'pageCross', where: 'Pages', kind: 'dramatic', label: 'Pages cross-fade', note: 'Going from one page to another fades the old into the new, from the navigation menu.', on: false },
+  { id: 'llamas', where: 'Pages', kind: 'subtle', label: 'Llamas wander by', note: 'Two to four ASCII llamas, grown and young, walk across the foot of a page now and then: often on the home page, seldom elsewhere.', on: true }
 ];
 export const EFFECT_PRESETS = {
   none: () => false,
@@ -182,15 +200,19 @@ export const ThemeProvider = ({ children, theme: overrideTheme }) => {
   // what is running: nothing while the system asks for reduced motion.
   const [effectChoices, setEffectChoices] = useState(savedEffects);
   const [still, setStill] = useState(wantsStill);
+  // While a model is working (set by the app), everything that moves for show is paused unless the person turned that off.
+  const [busy, setBusy] = useState(false);
   const effects = isNestedProvider ? parentContext.effects : {
     ...Object.fromEntries(EFFECTS.map((effect) => [effect.id, effect.on])),
     pageBackground: '',
     pageBackgroundLook: {},
     pageEffect: '',
     pageEffectLook: {},
+    pauseWhenBusy: true,
     ...effectChoices
   };
-  const fx = isNestedProvider ? parentContext.fx : Object.fromEntries(EFFECTS.map((effect) => [effect.id, Boolean(effects[effect.id]) && !still]));
+  const saving = isNestedProvider ? parentContext.saving : busy && effects.pauseWhenBusy !== false;
+  const fx = isNestedProvider ? parentContext.fx : Object.fromEntries(EFFECTS.map((effect) => [effect.id, Boolean(effects[effect.id]) && !still && !saving]));
   const keepEffects = (next) => {
     try { localStorage.setItem(EFFECTS_KEY, JSON.stringify(next)); } catch { /* storage may be blocked */ }
     setEffectChoices(next);
@@ -447,10 +469,15 @@ export const ThemeProvider = ({ children, theme: overrideTheme }) => {
     themes: allThemes,
     effects,
     fx,
+    saving,
+    setBusy: isNestedProvider ? parentContext.setBusy : setBusy,
     setEffect,
     setEffects,
     applyEffects,
     themeBackground,
+    themeEffect,
+    // Mollama's own: llamas on every page that has no other effect, while the person keeps them on.
+    defaultEffect: fx.llamas ? 'llamas' : '',
     getThemeInfo: (themeName) => allThemes[themeName] || null,
     isNestedProvider,
     isOverride: !!overrideTheme,

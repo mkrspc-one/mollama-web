@@ -5,6 +5,9 @@
 @import url('https://fonts.googleapis.com/css2?family=Gloria+Hallelujah&family=Bungee+Spice&family=VT323&display=swap');
 
 .theme-vibrant {
+  /* Every page blooms: ASCII flowers on each edge (Page's `flowers` effect). */
+  --page-effect: flowers;
+
   /* Enhanced Color System - Vibrant Theme */
 
   /* Basic Color System */

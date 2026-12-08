@@ -86,7 +86,8 @@ export const useScene = () => useContext(SceneContext);
 // screens the scene lasts; `steps` splits it into that many parts, and only a change of step renders again.
 // `lead` starts it that part of a screen early, over the end of what comes before, so its content is already rising
 // into place while that leaves (not on a narrow screen). Inside it `--scene` runs from 0 to 1; children may be a function of { step, steps, go }, where go(n) scrolls to step n.
-export const ScrollScene = ({ children, length = 3, steps = 1, lead = 0, className = '', label, id, onStep }) => {
+// `bleed` lets the stage run past the page's column to the right edge of the window, its left edge staying where the column's is.
+export const ScrollScene = ({ children, length = 3, steps = 1, lead = 0, bleed = false, className = '', label, id, onStep }) => {
     const outer = useRef(null);
     const inner = useRef(null);
     const [step, setStep] = useState(0);
@@ -134,7 +135,7 @@ export const ScrollScene = ({ children, length = 3, steps = 1, lead = 0, classNa
     };
     const value = { step, steps, go };
     return (
-        <section ref={outer} id={id} className={`scroll-scene ${className}`} aria-label={label}>
+        <section ref={outer} id={id} className={`scroll-scene ${bleed ? 'scroll-scene-bleed' : ''} ${className}`} aria-label={label}>
             <div ref={inner} className="scroll-scene-stage" data-step={step}>
                 <SceneContext.Provider value={value}>
                     {typeof children === 'function' ? children(value) : children}
@@ -193,7 +194,9 @@ export const Parallax = ({ children, speed = 0.3, className = '' }) => {
 // the row has to travel (`pace` screens of scrolling for each screen of travel); with reduced motion it is an ordinary
 // row scrolled sideways. `lead` starts it that part of a screen early, as a scene's does. On a screen narrower than
 // 641px it is not pinned: the panels are one column that scrolls with the page, each coming in as it is reached.
-export const ScrollTrack = ({ children, className = '', label, id, pace = 1, lead = 0 }) => {
+// `head` stays above the row for as long as it is pinned; inside it `--head` runs from 0 to 1 as the section comes in,
+// which lights a Typography's scroll-words there.
+export const ScrollTrack = ({ children, head = null, className = '', label, id, pace = 1, lead = 0 }) => {
     const outer = useRef(null);
     const track = useRef(null);
     const [stacked, setStacked] = useState(() => typeof window !== 'undefined' && Boolean(window.matchMedia?.('(max-width: 640px)').matches));
@@ -210,6 +213,7 @@ export const ScrollTrack = ({ children, className = '', label, id, pace = 1, lea
         variable: '--scene',
         onProgress: (value) => track.current?.style.setProperty('--travel', `${(-travelOf() * value).toFixed(1)}px`)
     });
+    useScrollProgress(outer, { mode: 'enter', variable: '--head' });
     useLayoutEffect(() => {
         const element = track.current;
         if (!element) return undefined;
@@ -223,13 +227,24 @@ export const ScrollTrack = ({ children, className = '', label, id, pace = 1, lea
     }, [pace, lead]);
     return (
         <section ref={outer} id={id} className={`scroll-scene scroll-track-scene ${stacked ? 'scroll-track-stacked' : ''} ${className}`} aria-label={label}>
-            <div className="scroll-scene-stage scroll-track-stage">
+            <div className={`scroll-scene-stage scroll-track-stage ${head ? 'scroll-track-headed' : ''}`}>
+                {head && <div className="scroll-track-head">{head}</div>}
                 <div ref={track} className="scroll-track">
                     {stacked ? React.Children.map(children, (child) => child && <Container reveal="up" padding="none" gap="none">{child}</Container>) : children}
                 </div>
             </div>
         </section>
     );
+};
+
+// A part that stays on screen while the rest of its row is scrolled past (not on a narrow screen); `width` is its own.
+export const ScrollKeep = ({ children, width = null, className = '' }) => {
+    const ref = useRef(null);
+    useLayoutEffect(() => {
+        if (width) ref.current?.style.setProperty('--keep-width', width);
+        else ref.current?.style.removeProperty('--keep-width');
+    }, [width]);
+    return <div ref={ref} className={`scroll-keep ${className}`}>{children}</div>;
 };
 
 // A part that sinks back, shrinking and fading, as it is scrolled out at the top, so the next part arrives over it.

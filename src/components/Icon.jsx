@@ -7,7 +7,32 @@ import * as HiIcons from 'react-icons/hi'; // Heroicons
 import * as FaIcons from 'react-icons/fa'; // Font Awesome icons
 import * as GrIcons from 'react-icons/gr';
 import * as TbIcons from 'react-icons/tb';
-import { LAYERS, paint } from './duotone';
+import { LAYERS as PACK_LAYERS, paint } from './duotone';
+
+// Mollama's own mark: two llama heads seen from the side, one a step behind the other. Each is two colours, its wool
+// and its face, and the second wears the first one's colours the other way round. A thin edge in the page's colour
+// keeps the one in front clear of the one behind.
+const llamaHead = (wool, face) => [
+    `<path fill="${face}" d="M6.9 4.9C7.4 3 8.3 1.6 9.4 1c.2 1.6-.3 3.2-1.2 4.4z"/>`,
+    `<path fill="${wool}" d="M1.5 18C1.2 14 1.6 11 2.6 8.6 3 6.4 4.4 4.9 6.4 4.6c1.2-.1 2.2.4 2.8 1.2L9 7.2c-1.4.2-2.4 1.2-2.5 2.6-.1 1.6.7 2.6 1.8 3.1.3 1.7.9 3.5 1.5 5.1z"/>`,
+    `<path fill="${wool}" d="M4.6 5.4C4.2 3.2 4.6 1.3 5.6.4 6.7 1.4 7 3.4 6.5 5z"/>`,
+    `<path fill="${wool}" d="M2.8 8.2 1 9.5l1.3.9L.6 11.9l1.4.8L.4 14.5l1.5.7L.6 17.2l1 .8h2z"/>`,
+    `<path fill="${face}" d="M6.5 9.8C6.6 8.4 7.6 7.4 9 7.2c1.2.1 2.6 1 3.6 2 .6.6.6 1.7 0 2.2-1 .8-2.7 1.6-4.3 1.5-1.1-.5-1.9-1.5-1.8-3.1z"/>`,
+    `<circle fill="${wool}" cx="9.3" cy="9.5" r="0.55"/>`,
+    `<path fill="none" stroke="${wool}" stroke-width="0.5" stroke-linecap="round" d="M8.5 8.9q.9-.5 1.7.1M11.5 11.7q.7.3 1.2-.4"/>`
+].join('');
+const LLAMA_FIRST = 'currentColor';
+const LLAMA_EDGE = 'var(--background-color)';
+const LLAMA_SECOND = 'var(--dt-secondary-color, var(--secondary-color))';
+const OWN = {
+    llamas: {
+        body: '',
+        outline: `<g stroke="none"><g transform="translate(10.2 2.6) scale(0.94)">${llamaHead(LLAMA_SECOND, LLAMA_FIRST)}</g><g transform="translate(1.6 4)"><g stroke="var(--background-color)" stroke-width="1.3" stroke-linejoin="round">${llamaHead(LLAMA_EDGE, LLAMA_EDGE)}</g>${llamaHead(LLAMA_FIRST, LLAMA_SECOND)}</g></g>`,
+        detail: ''
+    }
+};
+const LAYERS = { ...PACK_LAYERS, ...OWN };
+
 // App logos, named one by one so only these are bundled.
 import { SiNotion, SiAtlassian, SiAirtable, SiCoda, SiLinear, SiClickup, SiTrello, SiTodoist, SiGithub, SiGitlab, SiSentry, SiNetlify, SiCloudflare, SiSupabase, SiNeon, SiPosthog, SiUpstash, SiMiro, SiWebflow, SiWix, SiWordpress, SiCalendly, SiStripe, SiHuggingface, SiZapier, SiMake, SiBlender, SiGooglechrome, SiDocker, SiXcode, SiGit, SiGodotengine, SiFreecad, SiModelcontextprotocol, SiOllama, SiAnthropic, SiGooglegemini, SiX, SiMistralai, SiOpenrouter, SiDeepseek } from 'react-icons/si';
 

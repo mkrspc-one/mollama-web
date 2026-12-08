@@ -108,3 +108,16 @@
 .scroll-track-scene { margin-top: calc(var(--scene-lead, 0) * -100vh); }
 @media (min-width: 641px) { .scroll-scene { margin-top: calc(var(--scene-lead, 0) * -100vh); } }
 .scroll-scene-stage:not(.scroll-track-stage) > * { transform: scale(var(--fit, 1)); transform-origin: 50% 50%; }
+
+.scroll-keep { position: sticky; top: 96px; align-self: flex-start; flex: 0 0 auto; width: var(--keep-width, auto); max-width: 100%; min-width: 0; }
+@media (max-width: 900px) { .scroll-keep { position: static; width: 100%; } }
+
+@media (min-width: 901px) {
+    .scroll-scene-bleed .scroll-scene-stage { width: 100vw; margin-left: calc(50% - 50vw); padding-left: calc(50vw - 50%); padding-right: max(24px, 3vw); }
+}
+
+.scroll-track-headed { display: flex; flex-direction: column; justify-content: center; align-items: flex-start; gap: clamp(40px, 8vh, 96px); -webkit-mask-image: none; mask-image: none; }
+.scroll-track-headed > .scroll-track { width: max-content; }
+.scroll-track-head { width: 100%; box-sizing: border-box; padding-inline: max(24px, 6vw); }
+.scroll-track-head .typography-scroll-word { opacity: calc(0.18 + 0.82 * clamp(0, (var(--head, 0) * 1.6 - 0.35 - var(--at, 0)) * 8, 1)); }
+.scroll-track-stacked .scroll-track-head { padding-inline: 0; margin-bottom: var(--spacing-lg, 24px); }
