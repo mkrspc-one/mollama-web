@@ -568,7 +568,7 @@ const CodeBlock = ({ children }) => {
 const BlockContext = React.createContext({ send: null, live: false });
 
 const BLOCK_COMPONENTS = {
-    Container, Card, Typography, Button, ButtonGroup, FloatingActionButton, Badge, Divider, Icon, ProgressBar, CircularProgress,
+    Container, Card, Typography, Button, ButtonGroup, FloatingActionButton, Badge, Divider, Icon, ProgressBar,
     Data, Flow, TreeView, Image, Video, Audio, PdfViewer, Slides, Sheet, Model3D, Editor, Input, Select, Switch
 };
 const MEDIA = { Image: 'image', Video: 'video', Audio: 'audio', PdfViewer: 'PDF', Slides: 'slide deck', Sheet: 'sheet', Model3D: '3D model' };
@@ -591,7 +591,6 @@ const BLOCK_SPEC = {
     ButtonGroup: { children: 'nodes', props: [] },
     FloatingActionButton: { props: ['icon', 'color', 'size', 'position', 'badge', 'badgeColor', 'draggable', 'send'], required: ['icon'] },
     ProgressBar: { props: ['value', 'max', 'label', 'showPercentage', 'color', 'size', 'striped', 'animated'], required: ['value'] },
-    CircularProgress: { props: ['size', 'color'] },
     Data: { props: ['data', 'src', 'variant', 'fields'] },
     Chart: { props: ['data', 'src', 'kind', 'x', 'y', 'series', 'size', 'title', 'unit', 'emphasis', 'height'] },
     Flow: { props: ['content', 'height', 'arrange', 'minimap', 'background'] },
@@ -1048,7 +1047,20 @@ const ChatAssetModel = ({ src, format, rest }) => {
     }, [src]);
     if (failed) return <Typography size="xs" color="muted">This object is no longer kept with the chat.</Typography>;
     if (!blob) return <Typography size="xs" color="muted">Loading the object…</Typography>;
-    return <BlobAddress blob={blob}>{(url) => <Model3D src={url} format={format} height="420px" {...rest} />}</BlobAddress>;
+    const name = String(rest?.fileName || `model.${format || 'glb'}`);
+    const download = () => {
+        const address = URL.createObjectURL(blob);
+        Object.assign(document.createElement('a'), { href: address, download: name }).click();
+        setTimeout(() => URL.revokeObjectURL(address), 60000);
+    };
+    return (
+        <Container layout="flex-column" gap="xs" padding="none" width="100%">
+            <Container layout="flex" justify="end" padding="none" width="100%">
+                <Button size="xxs" variant="ghost" title={`Download ${name}`} onClick={download}><Icon name="FiDownload" size="xs" />{name}</Button>
+            </Container>
+            <BlobAddress blob={blob}>{(url) => <Model3D src={url} format={format} height="420px" {...rest} />}</BlobAddress>
+        </Container>
+    );
 };
 const BlobAddress = ({ blob, children }) => {
     const [url, setUrl] = useState(null);
@@ -1283,7 +1295,6 @@ const renderBlock = (node, context, key, parent = null) => {
         return <FloatingActionButton key={key} parentType="card" variant={color || 'primary'} {...rest} onClick={onClick} />;
     }
     if (name === 'ProgressBar') return <ProgressBar key={key} width="100%" showLabel={Boolean(props.label) || props.showPercentage === true} {...props} value={Number(props.value)} />;
-    if (name === 'CircularProgress') return <CircularProgress key={key} {...props} />;
     if (name === 'Data' && props.src) {
         return <WebFile key={key} address={props.src} kind="table">{(text) => <WebTable text={text} address={props.src} variant={props.variant} fields={props.fields} />}</WebFile>;
     }
@@ -1378,7 +1389,7 @@ const RAW_TAGS = ['Model3D', 'Editor', 'Image', 'Flow', 'Frame'];
 const TEXT_TAGS = ['Typography', 'Badge', 'Button'];
 const NUMBER_PROPS = ['value', 'max', 'columns', 'rows'];
 const TAG_NAMES = [
-    'Container', 'Card', 'Divider', 'Typography', 'Badge', 'Icon', 'Button', 'ButtonGroup', 'FloatingActionButton', 'ProgressBar', 'CircularProgress',
+    'Container', 'Card', 'Divider', 'Typography', 'Badge', 'Icon', 'Button', 'ButtonGroup', 'FloatingActionButton', 'ProgressBar',
     'Data', 'Chart', 'Flow', 'TreeView', 'Image', 'Video', 'Audio', 'PdfViewer', 'Slides', 'Sheet', 'Model3D', 'Editor', 'Input', 'Select', 'Switch', 'Frame',
     'Row', 'Column', 'Node', 'Edge', 'Item', 'Option'
 ];
@@ -1512,7 +1523,7 @@ const readComponents = (source) => readMarkup(source)
 // A model sometimes writes its components without the fence that marks them, or in a fence with another name. Both are
 // still drawn. Any component that may stand on its own starts a block; the block ends where that component closes, so
 // the writing after it stays ordinary text.
-const TOP_TAGS = 'Card|Container|Data|Flow|TreeView|Model3D|ButtonGroup|Button|FloatingActionButton|ProgressBar|CircularProgress|Typography|Badge|Image|Video|Audio|PdfViewer|Slides|Sheet|Editor|Input|Select|Switch|Frame';
+const TOP_TAGS = 'Card|Container|Data|Flow|TreeView|Model3D|ButtonGroup|Button|FloatingActionButton|ProgressBar|Typography|Badge|Image|Video|Audio|PdfViewer|Slides|Sheet|Editor|Input|Select|Switch|Frame';
 const BARE_START = new RegExp(`^[ \\t]*<(${TOP_TAGS})[\\s>/]`, 'm');
 const TAG_START = new RegExp(`^\\s*<(${TOP_TAGS})[\\s>/]`);
 const endOfTag = (text, from) => {
@@ -1872,7 +1883,7 @@ const FilePreview = ({ chatId, file }) => {
     return <BlobAddress blob={blob}>{(url) => <Image src={url} maxWidth="100%" allowDownload={false} />}</BlobAddress>;
 };
 
-const SaveOffers = ({ steps, chatId }) => {
+const SaveOffers = ({ steps, chatId, shownIn = '' }) => {
     const { success, error: notifyError } = useNotification();
     const [states, setStates] = useState({});
     const [shown, setShown] = useState({});
@@ -1930,7 +1941,9 @@ const SaveOffers = ({ steps, chatId }) => {
             {groups.map((group) => {
                 const lead = group.files[0];
                 const kept = group.files.some((file) => keptOf(file.save) && stateOf(file.save) !== 'gone');
-                const open = shown[group.stem] ?? true;
+                // A reply that already shows a model in its text is not shown it again here: its card keeps the downloads.
+                const again = viewOf(lead.name) === '3d' && /<Model3D\b/.test(String(shownIn));
+                const open = shown[group.stem] ?? !again;
                 return (
                     <Card key={group.stem} layout="flex-column" gap="xs" padding="sm" width="100%">
                         <Container layout="flex" align="center" gap="xs" padding="none" width="100%" wrap>
@@ -2143,7 +2156,7 @@ const Message = ({ message, chatId, isLast, busy, onRegenerate, onEdit }) => {
                 </Container>
             )}
             {message.steps?.length > 0 && <Steps steps={message.steps} />}
-            {message.steps?.some((step) => step.save) && <SaveOffers steps={message.steps} chatId={chatId} />}
+            {message.steps?.some((step) => step.save) && <SaveOffers steps={message.steps} chatId={chatId} shownIn={message.content} />}
             {message.thinking && <Thinking text={message.thinking} />}
             {editing ? (
                 <Container layout="flex-column" gap="xs" padding="none" width="100%" minWidth="min(480px, 68vw)">
@@ -3309,7 +3322,7 @@ const ChatPage = () => {
                             <Container layout="flex-column" gap="sm" padding="none" width="100%">
                                 {currentModel && <Typography size="xxs" color="muted">{modelLabel}</Typography>}
                                 {live.steps?.length > 0 && <Steps steps={live.steps} live={!live.stopping && Boolean(live.note)} />}
-                                {live.steps?.some((step) => step.save) && <SaveOffers steps={live.steps} chatId={chat?.id} />}
+                                {live.steps?.some((step) => step.save) && <SaveOffers steps={live.steps} chatId={chat?.id} shownIn={live.content} />}
                                 {live.draft && !live.stopping && <DraftView text={live.draft} />}
                                 {live.permission && (
                                     <Notice
