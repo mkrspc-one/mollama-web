@@ -1509,6 +1509,7 @@ const ShareCard = ({ device, onChanged }) => {
                 <Typography as="h3" size="sm" weight="semibold" truncate>{device.name}</Typography>
                 <Badge size="xs" color={people.length > 0 ? 'primary' : 'default'}>{people.length > 0 ? `Shared with ${people.length}` : 'Not shared'}</Badge>
             </Container>
+            {device.rental && <Typography size="xxs" color="warning">Rented: what people you share it with run is paid from your credit, and keeps it from ending as idle.</Typography>}
             {people.length === 0 && <Typography size="xxs" color="muted">Only you can use it.</Typography>}
             {people.map((person) => (
                 <Container key={person.id} layout="flex" align="center" justify="between" gap="sm" padding="none" width="100%" wrap={false}>
@@ -1546,7 +1547,7 @@ const SharingView = ({ devices, onChanged }) => {
     return (
         <Container layout="flex-column" gap="lg" padding="none" width="100%">
             <Typography size="xs" color="muted">
-                People you share a computer with can chat on the models installed on it from their own Mollama account. Only you can download, remove or train models, pause it or change it. Rented computers are not shared.
+                People you share a computer with can chat on the models installed on it from their own Mollama account. Only you can download, remove or train models, pause it or change it. On a rented computer, what they run is paid from your credit.
             </Typography>
             {own.length === 0
                 ? <Notice title="You have no computer to share yet." text="Link one of your computers with the Mollama desktop app first." />
