@@ -1143,14 +1143,15 @@ const RentView = ({ offer, problem, open = 0, onRented, onShowComputers }) => {
     );
 };
 
-const RentCard = ({ offer, onRented, start = null, open = 0 }) => {
+// Also used in the chat's specialist chooser, there with the model to download already chosen (startModels).
+export const RentCard = ({ offer, onRented, start = null, open = 0, startModels = [] }) => {
     const { success, error: notifyError } = useNotification();
     const navigate = useNavigate();
     const [flavor, setFlavor] = useState(start || offer.cards[0]?.flavor || '');
     const [hours, setHours] = useState(String(offer.rules.hours));
     const [limit, setLimit] = useState(String(offer.rules.limit / 100));
     const [busy, setBusy] = useState(false);
-    const [models, setModels] = useState([]);
+    const [models, setModels] = useState(startModels);
     const [choices, setChoices] = useState(null);
     const card = offer.cards.find((one) => one.flavor === flavor);
     const cents = Math.round(Number(limit) * 100);

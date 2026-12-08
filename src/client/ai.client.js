@@ -573,6 +573,9 @@ export const modelService = {
         .catch((error) => (error?.response?.status === 400 ? api.get('/catalogue', { params: { memoryMb, gpuMemoryMb } }) : Promise.reject(error))),
 
     startDownload: (name, deviceId) => api.post('/models/pull', { name }, onDevice(deviceId)),
+    // The ten best open models for a specialist's job by the public boards, marked as on that computer or not.
+    // Mollama's ten recommended models for a specialist's job, each with its size and the computers that have it.
+    specialistChoices: (id) => api.get(`/specialists/${id}/models`, { timeout: 60000 }),
     listDownloads: () => api.get('/models/downloads', onViewed()),
     pauseDownload: (id) => api.post('/models/downloads/cancel', { id, action: 'pause' }, onViewed()),
     cancelDownload: (id) => api.post('/models/downloads/cancel', { id, action: 'cancel' }, onViewed()),
