@@ -8,6 +8,7 @@ import { NotificationProvider } from '@contexts/NotificationContext';
 import HomePage, { DesktopHome } from './pages/HomePage';
 import LoginPage from './pages/LoginPage';
 import SignupPage from './pages/SignupPage';
+import LegalPage from './pages/LegalPage';
 import ForgotPasswordPage, { ResetPasswordPage, VerifyEmailPage } from './pages/ForgotPasswordPage';
 import AdminPage from './pages/AdminPage';
 import DevicesPage from './pages/DevicesPage';
@@ -53,6 +54,8 @@ function AppRouter() {
       <Routes>
         {import.meta.env.DEV && <Route path="/rails-test" element={<RailsTestPage />} />}
         {/* Authentication routes */}
+        <Route path="/terms" element={<LegalPage which="terms" />} />
+        <Route path="/privacy" element={<LegalPage which="privacy" />} />
         <Route path="/login" element={
           <RouteAccessControl path="/login">
             <LoginPage />

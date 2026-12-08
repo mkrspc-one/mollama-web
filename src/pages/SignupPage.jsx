@@ -2,7 +2,7 @@ import React, { useState } from 'react';
 import { useNavigate } from 'react-router-dom';
 import { useAuth } from '@contexts/AuthContext';
 import { useNotification } from '@contexts/NotificationContext';
-import { Container, Input, Button } from '@components/Components';
+import { Container, Input, Button, Switch } from '@components/Components';
 import { AuthCard } from './LoginPage';
 
 export const SignupPage = () => {
@@ -17,6 +17,7 @@ export const SignupPage = () => {
         roles: ['USER']
     });
     const [isLoading, setIsLoading] = useState(false);
+    const [agreed, setAgreed] = useState(false);
     const { signup } = useAuth();
     const { error: showError, success: showSuccess } = useNotification();
 
@@ -49,7 +50,7 @@ export const SignupPage = () => {
         setIsLoading(true);
 
         try {
-            const signupData = { ...formData };
+            const signupData = { ...formData, acceptTerms: true };
             delete signupData.confirmPassword;
 
             const result = await signup(signupData);
@@ -71,7 +72,8 @@ export const SignupPage = () => {
         formData.username &&
         formData.email &&
         formData.password &&
-        formData.confirmPassword;
+        formData.confirmPassword &&
+        agreed;
 
     return (
         <AuthCard
@@ -97,6 +99,13 @@ export const SignupPage = () => {
             <Container layout="grid" columns={2} gap="md" padding="none" width="100%">
                 <Input type="password" name="password" label="Password" value={formData.password} onChange={handleInputChange} required width="100%" autoComplete="new-password" />
                 <Input type="password" name="confirmPassword" label="Confirm password" value={formData.confirmPassword} onChange={handleInputChange} required width="100%" confirmField={formData.password} autoComplete="new-password" />
+            </Container>
+<Container layout="flex-column" gap="xs" padding="none" width="100%">
+                <Switch size="sm" label="I am 16 or older and agree to the Terms of Service, and I have read the Privacy Policy." checked={agreed} onChange={(event) => setAgreed(event.target.checked)} />
+                <Container layout="flex" gap="xs" padding="none">
+                    <Button size="xxs" variant="ghost" onClick={() => window.open('/terms', '_blank', 'noopener')}>Terms of Service</Button>
+                    <Button size="xxs" variant="ghost" onClick={() => window.open('/privacy', '_blank', 'noopener')}>Privacy Policy</Button>
+                </Container>
             </Container>
             <Button type="submit" size="lg" color="secondary" variant="solid" width="100%" disabled={!isFormValid || isLoading} onClick={handleSubmit}>
                 {isLoading ? 'Creating your account…' : 'Create an account'}
