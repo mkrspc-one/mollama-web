@@ -1886,8 +1886,8 @@ const SpecialistGet = ({ one, computers, rent, onDownload }) => {
 };
 const ORIGINS = { ollama: 'Ollama', huggingface: 'Hugging Face', computer: 'On a computer' };
 const scoreColor = (value) => (value >= 60 ? 'success' : value >= 40 ? 'primary' : 'secondary');
-// Every model a specialist could use, in one table to search, filter and sort: highest public score first, then the
-// most downloaded. The score is the model's public benchmark result for this job, never an estimate.
+// Every model a specialist could use, in one table to search, filter and sort: highest Mollama score first, then the
+// most downloaded. The score is Mollama's own test of the model for this job; a model not tested yet is marked Unranked.
 const SpecialistTable = ({ tool, using, onUse, onOff }) => {
     const [all, setAll] = useState(null);
     useEffect(() => {
@@ -1899,7 +1899,8 @@ const SpecialistTable = ({ tool, using, onUse, onOff }) => {
         id: one.name,
         model: one.name,
         score: one.score ?? null,
-        basis: one.score == null ? null : one.scoredAs ? `${one.source || 'Board'}, as its original ${one.scoredAs}` : one.source || null,
+        tested: one.score == null ? 'Not tested' : one.scoredAs ? `As its original ${one.scoredAs}` : one.tested,
+        found: one.note || null,
         size: one.sizeMb ? Math.round(one.sizeMb / 102.4) / 10 : null,
         parameters: one.billions || null,
         source: ORIGINS[one.origin] || 'Ollama',
@@ -1912,7 +1913,7 @@ const SpecialistTable = ({ tool, using, onUse, onOff }) => {
         <Container layout="flex-column" gap="xs" padding="none" width="100%">
             <Container layout="flex" align="center" gap="xs" padding="none" wrap={false}>
                 <Button size="xxs" variant="outline" disabled={!using} onClick={onOff}>Turn off</Button>
-                <Typography size="xxs" color="muted">Scores are public benchmark results for this job, 0 to 100. A model no board lists has none.</Typography>
+                <Typography size="xxs" color="muted">Mollama scores, 0 to 100, from Mollama's own tests of this job. Models not tested yet are Unranked.</Typography>
             </Container>
             {all === null
                 ? <Typography size="xs" color="muted">Loading every model…</Typography>
@@ -1928,8 +1929,9 @@ const SpecialistTable = ({ tool, using, onUse, onOff }) => {
                         exclude={['id']}
                         fieldConfig={{
                             model: { label: 'Model' },
-                            score: { label: 'Score', component: Badge, transform: (value) => (value == null ? null : { children: value, size: 'xs', color: scoreColor(value) }) },
-                            basis: { label: 'Score from' },
+                            score: { label: 'Mollama score', component: Badge, transform: (value) => (value == null ? { children: 'Unranked', size: 'xs', color: 'default' } : { children: value, size: 'xs', color: scoreColor(value) }) },
+                            tested: { label: 'Tested' },
+                            found: { label: 'What the test found' },
                             size: { label: 'Size (GB)' },
                             parameters: { label: 'Parameters (B)' },
                             source: { label: 'Source' },
