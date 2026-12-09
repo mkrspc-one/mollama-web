@@ -561,8 +561,9 @@ export const Data = forwardRef(({
         };
 
         // Format field name for display
+        // A column's own label (fieldConfig) wins over its field name.
         const formatFieldName = (field) => {
-            return field.charAt(0).toUpperCase() + field.slice(1).replace(/([A-Z])/g, ' $1');
+            return fieldConfig[field]?.label || field.charAt(0).toUpperCase() + field.slice(1).replace(/([A-Z])/g, ' $1');
         };
 
         // Handle column filter change
