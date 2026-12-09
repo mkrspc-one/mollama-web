@@ -1896,14 +1896,15 @@ const SpecialistTable = ({ tool, using, onUse, onOff }) => {
         modelService.specialistChoices(tool.id, true).then((answer) => { if (live) setAll(answer.all || []); }).catch(() => { if (live) setAll([]); });
         return () => { live = false; };
     }, [tool.id]);
+    // Mollama's ranking: the place of the model's score among the scores Mollama gave for this job (copies of a tested
+    // model share its place).
+    const places = useMemo(() => [...new Set((all || []).map((one) => one.score).filter((score) => score != null))].sort((a, b) => b - a), [all]);
     const rows = useMemo(() => (all || []).map((one) => ({
         id: one.name,
         model: one.name,
-        score: one.score ?? null,
-        tested: one.score == null ? 'Not tested' : one.scoredAs ? `As its original ${one.scoredAs}` : one.tested,
-        found: one.note || null,
         publicScore: one.publicScore ?? null,
-        publicFrom: one.publicScore == null ? null : one.publicAs ? `${one.publicSource || 'Board'}, as its original ${one.publicAs}` : one.publicSource || null,
+        score: one.score ?? null,
+        ranking: one.score == null ? null : places.indexOf(one.score) + 1,
         size: one.sizeMb ? Math.round(one.sizeMb / 102.4) / 10 : null,
         parameters: one.billions || null,
         source: ORIGINS[one.origin] || 'Ollama',
@@ -1916,7 +1917,7 @@ const SpecialistTable = ({ tool, using, onUse, onOff }) => {
         <Container layout="flex-column" gap="xs" padding="none" width="100%">
             <Container layout="flex" align="center" gap="xs" padding="none" wrap={false}>
                 <Button size="xxs" variant="outline" disabled={!using} onClick={onOff}>Turn off</Button>
-                <Typography size="xxs" color="muted">Mollama score: Mollama's own test of this job, 0 to 100; models not tested yet are Unranked. Public score: the public benchmark result, where a board lists the model.</Typography>
+                <Typography size="xxs" color="muted">Public score: the public benchmark result, where a board lists the model. Mollama score and ranking: Mollama's own test of this job, 0 to 100, and the model's place among those tested; models not tested yet are Unranked.</Typography>
             </Container>
             {all === null
                 ? <Typography size="xs" color="muted">Loading every model…</Typography>
@@ -1932,11 +1933,9 @@ const SpecialistTable = ({ tool, using, onUse, onOff }) => {
                         exclude={['id']}
                         fieldConfig={{
                             model: { label: 'Model' },
-                            score: { label: 'Mollama score', component: Badge, empty: true, transform: (value) => (value == null ? { children: 'Unranked', size: 'xs', color: 'default' } : { children: value, size: 'xs', color: scoreColor(value) }) },
-                            tested: { label: 'Tested' },
-                            found: { label: 'What the test found' },
                             publicScore: { label: 'Public score', component: Badge, transform: (value) => (value == null ? null : { children: value, size: 'xs', color: 'default' }) },
-                            publicFrom: { label: 'Public score from' },
+                            score: { label: 'Mollama score', component: Badge, transform: (value) => (value == null ? null : { children: value, size: 'xs', color: scoreColor(value) }) },
+                            ranking: { label: 'Mollama ranking', component: Badge, empty: true, transform: (value) => (value == null ? { children: 'Unranked', size: 'xs', color: 'default' } : { children: `#${value} of ${places.length}`, size: 'xs', color: value === 1 ? 'success' : 'primary' }) },
                             size: { label: 'Size (GB)' },
                             parameters: { label: 'Parameters (B)' },
                             source: { label: 'Source' },
