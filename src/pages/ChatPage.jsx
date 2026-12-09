@@ -1932,7 +1932,7 @@ const SpecialistTable = ({ tool, using, onUse, onOff }) => {
                         exclude={['id']}
                         fieldConfig={{
                             model: { label: 'Model' },
-                            score: { label: 'Mollama score', component: Badge, transform: (value) => (value == null ? { children: 'Unranked', size: 'xs', color: 'default' } : { children: value, size: 'xs', color: scoreColor(value) }) },
+                            score: { label: 'Mollama score', component: Badge, empty: true, transform: (value) => (value == null ? { children: 'Unranked', size: 'xs', color: 'default' } : { children: value, size: 'xs', color: scoreColor(value) }) },
                             tested: { label: 'Tested' },
                             found: { label: 'What the test found' },
                             publicScore: { label: 'Public score', component: Badge, transform: (value) => (value == null ? null : { children: value, size: 'xs', color: 'default' }) },

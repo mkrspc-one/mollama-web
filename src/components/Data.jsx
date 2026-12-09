@@ -453,9 +453,9 @@ export const Data = forwardRef(({
         const renderFieldValue = (item, field, triggerRef = null) => {
             const value = item[field];
             // Only return null for null, undefined, or empty strings - allow false/0 values
-            if (value === null || value === undefined || value === '') return null;
-
             const config = fieldConfig[field];
+            // A column marked `empty` still draws its component for an empty value (an "Unranked" badge).
+            if ((value === null || value === undefined || value === '') && !config?.empty) return null;
             const hasComplexData = isComplexValue(value);
 
             if (!config) {
@@ -490,6 +490,7 @@ export const Data = forwardRef(({
 
             if (config.transform) {
                 const transformedProps = config.transform(value);
+                if (transformedProps == null) return null;
                 componentProps = {...componentProps, ...transformedProps};
             } else {
                 componentProps.children = hasComplexData ? getPreviewValue(value) : value;
