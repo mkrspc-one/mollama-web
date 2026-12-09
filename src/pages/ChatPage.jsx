@@ -1899,6 +1899,7 @@ const SpecialistTable = ({ tool, using, onUse, onOff }) => {
         id: one.name,
         model: one.name,
         score: one.score ?? null,
+        basis: one.score == null ? null : one.scoredAs ? `${one.source || 'Board'}, as its original ${one.scoredAs}` : one.source || null,
         size: one.sizeMb ? Math.round(one.sizeMb / 102.4) / 10 : null,
         parameters: one.billions || null,
         source: ORIGINS[one.origin] || 'Ollama',
@@ -1928,6 +1929,7 @@ const SpecialistTable = ({ tool, using, onUse, onOff }) => {
                         fieldConfig={{
                             model: { label: 'Model' },
                             score: { label: 'Score', component: Badge, transform: (value) => (value == null ? null : { children: value, size: 'xs', color: scoreColor(value) }) },
+                            basis: { label: 'Score from' },
                             size: { label: 'Size (GB)' },
                             parameters: { label: 'Parameters (B)' },
                             source: { label: 'Source' },
