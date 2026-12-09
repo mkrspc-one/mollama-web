@@ -82,9 +82,10 @@ const extractScene = (ext, data) => {
                 const surface = getComputedStyle(document.body)
                     .getPropertyValue('--surface-color')
                     .trim();
+                const coloured = Boolean(data.attributes?.color);
                 obj = new THREE.Mesh(
                     data,
-                    new THREE.MeshStandardMaterial({ color: surface || '#ffffff' })
+                    new THREE.MeshStandardMaterial({ color: coloured ? '#ffffff' : (surface || '#ffffff'), vertexColors: coloured })
                 );
             }
             break;
@@ -92,6 +93,19 @@ const extractScene = (ext, data) => {
             obj = data;
             break;
     }
+
+    // A model's own colours always show. A glTF with colours on its corners but no material gets glTF's default
+    // material, which is full metal and reflects grey; it is drawn as a plain surface instead.
+    obj?.traverse?.((child) => {
+        if (!child.isMesh || !child.geometry?.attributes?.color) return;
+        const materials = Array.isArray(child.material) ? child.material : [child.material];
+        materials.forEach((mat) => {
+            if (!mat) return;
+            mat.vertexColors = true;
+            if (mat.metalness === 1 && !mat.metalnessMap && !mat.map) { mat.metalness = 0; mat.roughness = 0.85; }
+            mat.needsUpdate = true;
+        });
+    });
 
     // Many formats (STL, OBJ, 3MF, PLY, 3DS) use Z-up convention while Three.js
     // uses Y-up.  Rotate these so models stand upright instead of lying flat.
