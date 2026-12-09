@@ -1884,66 +1884,108 @@ const SpecialistGet = ({ one, computers, rent, onDownload }) => {
         </Container>
     );
 };
-// The list lives in its own component inside the Genie, so it shows as soon as it has loaded.
-const SpecialistList = ({ tool, pick, onPick }) => {
+const ORIGINS = { ollama: 'Ollama', huggingface: 'Hugging Face', computer: 'On a computer' };
+const scoreColor = (value) => (value >= 60 ? 'success' : value >= 40 ? 'primary' : 'secondary');
+// Every model a specialist could use, in one table to search, filter and sort: highest public score first, then the
+// most downloaded. The score is the model's public benchmark result for this job, never an estimate.
+const SpecialistTable = ({ tool, using, onUse, onOff }) => {
+    const [all, setAll] = useState(null);
+    useEffect(() => {
+        let live = true;
+        modelService.specialistChoices(tool.id, true).then((answer) => { if (live) setAll(answer.all || []); }).catch(() => { if (live) setAll([]); });
+        return () => { live = false; };
+    }, [tool.id]);
+    const rows = useMemo(() => (all || []).map((one) => ({
+        id: one.name,
+        model: one.name,
+        score: one.score ?? null,
+        size: one.sizeMb ? Math.round(one.sizeMb / 102.4) / 10 : null,
+        parameters: one.billions || null,
+        source: ORIGINS[one.origin] || 'Ollama',
+        abilities: [one.tools && 'Tools', one.thinks && 'Thinking', one.vision && 'Vision'].filter(Boolean).join(', ') || null,
+        downloads: one.downloads || null,
+        on: one.on?.map((computer) => computer.name).join(', ') || 'Not downloaded',
+        use: one.name
+    })), [all]);
+    return (
+        <Container layout="flex-column" gap="xs" padding="none" width="100%">
+            <Container layout="flex" align="center" gap="xs" padding="none" wrap={false}>
+                <Button size="xxs" variant="outline" disabled={!using} onClick={onOff}>Turn off</Button>
+                <Typography size="xxs" color="muted">Scores are public benchmark results for this job, 0 to 100. A model no board lists has none.</Typography>
+            </Container>
+            {all === null
+                ? <Typography size="xs" color="muted">Loading every model…</Typography>
+                : (
+                    <Data
+                        data={rows}
+                        size="xs"
+                        flat
+                        searchable
+                        filterable
+                        paginated
+                        pageSize={10}
+                        exclude={['id']}
+                        fieldConfig={{
+                            model: { label: 'Model' },
+                            score: { label: 'Score', component: Badge, transform: (value) => (value == null ? null : { children: value, size: 'xs', color: scoreColor(value) }) },
+                            size: { label: 'Size (GB)' },
+                            parameters: { label: 'Parameters (B)' },
+                            source: { label: 'Source' },
+                            abilities: { label: 'Abilities' },
+                            downloads: { label: 'Downloads' },
+                            on: { label: 'On' },
+                            use: {
+                                label: '',
+                                component: Button,
+                                transform: (name) => {
+                                    const one = all.find((other) => other.name === name);
+                                    return { children: name === using ? 'In use' : 'Use', size: 'xxs', disabled: name === using || one?.runs === false, title: one?.runs === false ? one.reason : undefined, onClick: () => onUse(one) };
+                                }
+                            }
+                        }}
+                    />
+                )}
+        </Container>
+    );
+};
+// A specialist is chosen with one button: it names the model in use, or says Off, and opens the table of every model.
+// A model not on any computer yet is fetched with Get (downloaded to a computer, or run on a rented card).
+const SpecialistChooser = ({ tool, on, pick, onChoose, disabled }) => {
     const { success, error: notifyError } = useNotification();
     const [list, setList] = useState(null);
     const [rent, setRent] = useState(null);
+    const [extra, setExtra] = useState(null);
     useEffect(() => {
         let live = true;
+        if (tool.media) return undefined;
         modelService.specialistChoices(tool.id).then((answer) => { if (live) setList(answer); }).catch(() => { if (live) setList({ models: [], computers: [] }); });
         rentalService.cards().then((answer) => { if (live) setRent(answer.on ? answer : null); }).catch(() => {});
         return () => { live = false; };
-    }, [tool.id]);
-    const using = pick?.model || null;
-    const download = async (name, computer) => {
+    }, [tool.id, tool.media]);
+    const models = list?.models || [];
+    const using = pick?.model || (tool.media ? (on ? tool.engine : null) : models[0]?.name) || null;
+    const chosen = extra?.name === using ? extra : models.find((one) => one.name === using) || (using ? { name: using, on: [], score: null } : null);
+    const choose = (one) => {
+        if (!one) return;
+        setExtra(one);
+        onChoose({ on: true, pick: !tool.media && one.name === models[0]?.name && !pick ? null : { model: one.name, device: one.on?.[0]?.id || null } });
+    };
+    const download = async (computer) => {
         try {
-            await modelService.startDownload(name, computer.id);
-            success(`Downloading ${name} to ${computer.name}.`);
-            onPick({ model: name, device: computer.id });
+            await modelService.startDownload(chosen.name, computer.id);
+            success(`Downloading ${chosen.name} to ${computer.name}.`);
+            onChoose({ on: true, pick: { model: chosen.name, device: computer.id } });
         } catch (error) {
             notifyError(describeError(error, 'The download could not be started.'));
         }
     };
     return (
-        <>
-            <Container layout="flex" align="baseline" justify="between" gap="xs" padding="none" width="100%">
-                <Typography size="xs" weight="semibold">{tool.name}</Typography>
-                <Typography size="xxs" color="muted">Best first, by public benchmarks</Typography>
-            </Container>
-            {list === null && <Typography size="xxs" color="muted">Loading…</Typography>}
-            {list && list.models.length === 0 && <Typography size="xxs" color="muted">None listed yet. The best model on this computer is used.</Typography>}
-            {list && list.models.map((one, index) => {
-                const chosen = using ? using === one.name : index === 0;
-                return (
-                    <Container key={one.name} layout="flex" align="center" gap="xs" padding="xs" width="100%" wrap={false} hoverable>
-                        <Container layout="flex-column" gap="none" padding="none" flexFill minWidth="0">
-                            <Typography size="xs" weight={chosen ? 'semibold' : 'normal'} truncate>{one.name}</Typography>
-                            <Container layout="flex" gap="xs" padding="none" wrap>
-                                {index === 0 && <Badge size="xs" color="primary">Recommended</Badge>}
-                                <Badge size="xs" title={one.source ? `${one.source}${one.date ? `, ${one.date}` : ''}` : 'Mollama pick: no public score yet'}>{one.score ?? 'Pick'}</Badge>
-                                {one.sizeMb ? <Badge size="xs" title="Download size">{formatGb(one.sizeMb, 1)}</Badge> : null}
-                                {one.on.length > 0 && <Badge size="xs" color="success" title={`On ${one.on.map((computer) => computer.name).join(', ')}`}>{one.on.length === 1 ? one.on[0].name : `${one.on.length} computers`}</Badge>}
-                            </Container>
-                        </Container>
-                        {chosen
-                            ? <Icon name="FiCheck" size="xs" color="success" title="In use" />
-                            : one.on.length > 0
-                                ? <Button size="xs" color="primary" onClick={() => onPick({ model: one.name, device: one.on[0].id })}>Use</Button>
-                                : <Button size="xs" genie={{ trigger: 'click', variant: 'popover', width: '220px', padding: 'xs', content: <SpecialistGet one={one} computers={list.computers} rent={rent} onDownload={(computer) => download(one.name, computer)} /> }}>Get</Button>}
-                    </Container>
-                );
-            })}
-            {using && <Button size="xxs" variant="ghost" onClick={() => onPick(null)}>Use the recommended one</Button>}
-        </>
-    );
-};
-const SpecialistChooser = ({ tool, pick, onPick }) => {
-    const [open, setOpen] = useState(false);
-    return (
-        <Pop label={pick?.model || 'Recommended'} size="xs" icon="FiChevronDown" iconEnd open={open} onOpen={() => setOpen(true)} onClose={() => setOpen(false)} width="380px">
-            <SpecialistList tool={tool} pick={pick} onPick={onPick} />
-        </Pop>
+        <Container layout="flex" align="center" gap="xs" padding="none" wrap={false}>
+            {on && !tool.media && chosen && list && !chosen.on?.length && (
+                <Button size="xs" genie={{ trigger: 'click', variant: 'popover', width: '220px', padding: 'xs', content: <SpecialistGet one={chosen} computers={list.computers} rent={rent} onDownload={download} /> }}>Get</Button>
+            )}
+            <Button size="xs" variant="outline" width="200px" disabled={disabled} aria-label={`${tool.name} model`} genie={{ trigger: 'click', variant: 'popover', width: '760px', padding: 'sm', content: <SpecialistTable tool={tool} using={on ? using : null} onUse={choose} onOff={() => onChoose({ on: false })} /> }}>{on && using ? using : 'Off'}</Button>
+        </Container>
     );
 };
 
@@ -2773,7 +2815,9 @@ const ChatPage = () => {
     const specialistTools = tools.filter((tool) => tool.kind === 'specialist');
     // The model each specialist uses: empty is the best on this computer by public benchmarks.
     const specialistPicks = draftSetup.specialistModels || {};
-    const pickSpecialist = (id, pick) => switchSetup({ specialistModels: { ...specialistPicks, [id]: pick || '' } });
+    const chooseSpecialist = (id, on, pick) => switchSetup(on
+        ? { tools: activeTools.includes(id) ? activeTools : [...activeTools, id], specialistModels: { ...specialistPicks, [id]: pick || '' } }
+        : { tools: activeTools.filter((other) => other !== id) });
 
     // Skill and tool switches take effect at once. An open chat is saved as each one is flipped, without touching the
     // instructions being typed; a chat not started yet uses them from its first message.
@@ -3710,8 +3754,7 @@ const ChatPage = () => {
                                 {tool.media && <Typography size="xxs" color="muted" truncate>{`${tool.engine}${tool.runsOn?.length ? ` · ${tool.runsOn.join(', ')}` : ' · needs the desktop app on a computer with an NVIDIA card'}`}</Typography>}
                             </Container>
                             <Container layout="flex" align="center" gap="xs" padding="none">
-                                {!tool.media && <SpecialistChooser tool={tool} pick={typeof specialistPicks[tool.id] === 'string' ? (specialistPicks[tool.id] ? { model: specialistPicks[tool.id] } : null) : specialistPicks[tool.id]} onPick={(pick) => pickSpecialist(tool.id, pick)} />}
-                                <Switch size="xs" checked={activeTools.includes(tool.id)} disabled={!modelUsesTools} onChange={() => toggleTool(tool.id)} aria-label={tool.name} />
+                                <SpecialistChooser tool={tool} on={activeTools.includes(tool.id)} disabled={!modelUsesTools} pick={typeof specialistPicks[tool.id] === 'string' ? (specialistPicks[tool.id] ? { model: specialistPicks[tool.id] } : null) : specialistPicks[tool.id]} onChoose={({ on, pick }) => chooseSpecialist(tool.id, on, pick)} />
                             </Container>
                         </Container>
                         ))}

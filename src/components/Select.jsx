@@ -32,7 +32,7 @@ export const Select = ({
     arrowOpen = false, // With onArrow: whether what the arrow shows is open, which turns the arrow
     arrowLabel = 'Show or hide the list', // With onArrow: what the arrow does, for screen readers and its hover text
     onBadgeClick = null, // Multi-select: called with a chosen value when its badge is clicked
-    options = [],
+    options = [], // { value, label, color?, disabled?, content? }: content, a node, is shown in the open list in place of the label
     value,
     onChange,
     placeholder = 'Search options...',
@@ -785,7 +785,7 @@ export const Select = ({
                                                 )}
                                             </div>
                                         ) : (
-                                            option.label || option.value
+                                            option.content || option.label || option.value
                                         )}
                                     </div>
                                 );
