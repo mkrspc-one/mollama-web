@@ -1,21 +1,15 @@
 /**
- * Training Lab: one room that reads left to right like an Arena plan, in one row, so nothing stands behind anything.
- *   book on a stand -> helper cabinet (empty until a helper model is chosen; the exercise it follows stands on top as a
- *   recipe card, and while it writes a page of the book lies in its slot and a card on its ledge) -> tray of lesson cards,
- *   each carrying its exercise's mark -> the model, a row of card-catalogue cabinets (a drawer is one layer, its two
- *   folders are attention and feed-forward, the files in them its weight matrices; the index box on the first cabinet is
- *   the token embedding table, the out-tray on the last the output head) -> exam desk.
- * Also: a desk mat whose depth follows the context length, and two things that are not possible yet and only say so: a
- * blank drawer (adding a layer) and a blueprint (a model from nothing).
+ * Training Lab as islands in space, one station each, left to right like an Arena plan: book -> helper cabinet (empty
+ * until a helper model is chosen; the exercise stands on top as a recipe card, and while it writes a page lies in its
+ * slot and a card on its ledge) -> tray of lesson cards, each with its exercise's mark -> the model, benches of tinted
+ * glass frames (a frame a layer, a pane a weight matrix at its real shape, tiles tinted by sign and size; a lamp is the
+ * token embedding table, a screen of words the output head, mirrors carry the light between benches) -> exam -> a
+ * spare frame (adding layers). Film strips on the panes the adapter reached are the adapter, as wide as the training
+ * really changed each layer's matrix when the page gives notes.change.
  *
- * The person carries things: the book onto the helper, the lesson cards onto the model, the model onto the exam desk.
- * While a thing is carried the places it can go are drawn in the primary colour, the page is told (on.drag) so it can
- * label the drop, and on.drop says where it was let go; the thing then settles back in its place. The one thing that
- * moves by itself is a lesson card sliding from the helper's ledge to the tray when the helper has really written one.
- * Pointing at a thing tells the page (on.hover); a click selects it (on.pick) and the page opens its panel beside it,
- * at the screen box anchors() gives for 'hov' and 'sel'. A layer also opens (its drawer slides out) and a folder fans
- * its matrices out. The camera glides, slowly, only between stages (stage(name)) and onto a layer that is opened; the
- * person turns, pans and zooms it otherwise.
+ * The person carries things (book onto helper, cards onto model, model onto exam; on.accepts, on.drag, on.drop), drags
+ * any island like a Flow node (on.change({ isles }), given back as data.isles), points (on.hover) and clicks (on.pick).
+ * Islands drift with the stage; the page draws flow links between them from links(). The colours are the theme's only.
  *
  * mount({ HL, S, host, data, on }) -> { update(data), destroy(), stage(name, snap), back(), select(kind), anchors(),
  * targets(), pieces(), state(), flip(side) }. The host's parent has the size.
@@ -216,7 +210,8 @@ function mount({ HL, S, host, data, on = {} }) {
   };
   const STAGE_AT = {
     lessons: (H) => ({ tray: [H.helper[0] + 100, H.helper[1] + 30, H.helper[2] + 4] }),
-    train: (H) => ({ tray: [H.model[0] + LAMP_X - 30, H.model[1] + modelRect()[3] + 34, H.model[2] + 6] }),
+    // Beside the bench, to the left of its lamp and level with its front, so the cards are carried a short way.
+    train: (H) => { const mr = modelRect(); return { tray: [H.model[0] + mr[0] - RECT.tray[2] - 46, H.model[1] + mr[3] - RECT.tray[3] - 10, H.model[2] + 4] }; },
     exam: (H) => ({ exam: [H.model[0] + modelRect()[2] + 34, H.model[1] + 30, H.model[2] + 4] }),
     result: (H) => ({ exam: [H.model[0] + modelRect()[2] + 34, H.model[1] + 30, H.model[2] + 4] })
   };
@@ -439,18 +434,25 @@ function mount({ HL, S, host, data, on = {} }) {
     d.tags = [];
     if (notes.A + notes.F <= 0 || !d.node) return;
     const m = { station: 'model', cab: d.cab.i, drawer: d, role: 'front', note: true, piece: `bench-${d.cab.i + 1}` };
-    const t = own(sc.add(d.node, S.box(-0.25, 5, FZ - 1.2, FT + 0.25, FY - 5, FZ + 0.5, { r: 0.4, b: 0.1 }), { id: `${d.id}.film` }), m);
+    const t = own(sc.add(d.node, S.box(-0.25, 5, FZ, FT + 0.25, FY - 5, FZ + 0.9, { r: 0.4, b: 0.1 }), { id: `${d.id}.film` }), m);
     d.tags.push(t); d.parts.push(t);
   }
   function setFolderNotes(d) {
     for (const t of d.ftags || []) { if (d.inner) d.inner.splice(d.inner.indexOf(t), 1); sc.remove(t); }
     d.ftags = [];
     if (notes.A + notes.F <= 0 || !d.folders) return;
-    const reached = reachedOf(), rk = notes.rank || 16, kk = LAYOUT.k;
+    const reached = reachedOf(), rk = notes.rank || 16, kk = LAYOUT.k, li = layerOf(d) - 1, ch = notes.change || null;
+    // Measured after the run: how much training changed this layer's matrix, against the most any matrix changed.
+    const most = ch ? Math.max(1e-9, ...Object.values(ch).flatMap((one) => one.layers || [one.mean || 0])) : 1;
+    const amount = (name) => (ch && ch[name] ? Math.min(1, ((ch[name].layers || [])[li] ?? ch[name].mean ?? 0) / most) : 1);
     for (const f of d.folders) for (const file of f.files) {
       if (!reached.includes(file.data.name)) continue;
-      const { y0, y1, z0, z1 } = file.pane, sw = Math.max(0.7, Math.min((y1 - y0) * 0.3, rk * kk * 6)), sh = Math.max(0.7, Math.min((z1 - z0) * 0.3, rk * kk * 6));
-      for (const [g, id] of [[S.box(FT * 0.75, y0, z0, FT * 0.95, y0 + sw, z1, { b: 0.03 }), 'side'], [S.box(FT * 0.75, y0, z1 - sh, FT * 0.95, y1, z1, { b: 0.03 }), 'top']]) {
+      const a = 0.35 + 0.65 * amount(file.data.name), { y0, y1, z0, z1 } = file.pane;
+      const sw = Math.max(0.6, Math.min((y1 - y0) * 0.3, rk * kk * 6) * a), sh = Math.max(0.6, Math.min((z1 - z0) * 0.3, rk * kk * 6) * a);
+      // A pane too short for both strips wears only the top one.
+      const sideTop = z1 - sh - 0.35, strips = [[S.box(FT * 0.75, y0, z1 - sh, FT * 0.95, y1, z1, { b: 0.03 }), 'top']];
+      if (sideTop > z0 + 0.4) strips.unshift([S.box(FT * 0.75, y0, z0, FT * 0.95, y0 + sw, sideTop, { b: 0.03 }), 'side']);
+      for (const [g, id] of strips) {
         const p = own(sc.add(file.node, g, { id: `${d.id}.${f.key}.${file.data.name}.film${id}`, tone: 'pri' }), { station: 'model', cab: d.cab.i, drawer: d, role: 'folder', folder: f.key, note: true, piece: `bench-${d.cab.i + 1}` });
         d.inner.push(p); d.ftags.push(p); f.parts.push(p);
       }
@@ -623,7 +625,7 @@ function mount({ HL, S, host, data, on = {} }) {
 
   // ---- the helper cabinet: its drawers are there once a helper model is chosen, the exercise it follows stands on
   // top as a recipe card, and while it writes a page of the book lies in its slot and a card on its ledge
-  const LEDGE = [HC.CW + 5.5, 30, 31.4];
+  const LEDGE = [HC.CW + 8.3, 30, 31.4];
   function buildHelper() {
     const node = sc.node(ISLE.helper.node, { pos: [0, 0, 0] });
     helper = { parts: [], fronts: [], node, recipe: null, mark: -2 };
@@ -635,7 +637,7 @@ function mount({ HL, S, host, data, on = {} }) {
     S.mark(slot, '+z', [[6.5, 15], [23.5, 15], [23.5, 19], [6.5, 19]], { closed: true });
     H(slot, 'slot');
     helper.page = H(S.box(5, 9.5, SLOT_Z, 25, 24.5, SLOT_Z + 0.3, { r: 0.5, b: 0.1 }), 'page', { free: true });
-    H(S.box(HC.CW, 21, 30, HC.CW + 11, 39, 31.4, { r: 1, b: 0.3 }), 'ledge'); H(S.box(HC.CW, 23, 26.4, HC.CW + 8, 37, 30, { b: 0.2 }), 'bracket');
+    H(S.box(HC.CW, 21, 30, HC.CW + 15, 39, 31.4, { r: 1, b: 0.3 }), 'ledge'); H(S.box(HC.CW, 23, 26.4, HC.CW + 8, 37, 30, { b: 0.2 }), 'bracket');
     helper.out = H(G.card, 'out', { pos: LEDGE, free: true }, { card: true });
     H(S.box(31, 30, HC.TZ, 51, 34, HC.TZ + 1.6, { r: 0.6, b: 0.2 }), 'holder');
     helper.hit = sc.hit(node, [-1.4, -1, 0], [HC.CW + 12, HC.bd + 3, SLOT_Z], { kind: 'helper', main: helper.main, at: [HC.CW / 2, HC.bd + FRONT, 30] });
@@ -1182,15 +1184,26 @@ function mount({ HL, S, host, data, on = {} }) {
 
   // ---- build and tear down
   const size = () => { const p = host.parentElement || host; return [Math.max(300, Math.round(p.clientWidth || 900)), Math.max(260, Math.round(p.clientHeight || 520))]; };
+  // Where the person put the islands before (the page keeps it): taken once, and whenever the page gives it again.
+  let islesTaken = '';
+  const takeIsles = () => {
+    const given = data.isles && typeof data.isles === 'object' ? data.isles : null, key = JSON.stringify(given || {});
+    if (key === islesTaken) return;
+    islesTaken = key;
+    for (const k of Object.keys(MOVED)) delete MOVED[k];
+    for (const [name, off] of Object.entries(given || {})) if (Array.isArray(off) && off.length === 2 && off.every(Number.isFinite)) MOVED[name] = off;
+    if (Object.keys(ISLE).length) driftIsles(clock(), true);
+  };
   const applyData = () => {
+    takeIsles();
     const lessons = data.lessons || 0, came = trayS.lessons !== null && lessons > trayS.lessons;
     trayS.lessons = lessons;
     trayS.count = Math.min(CARD_MAX, (data.marks || []).length);
     showCards();
     setHelper();
     if (came) cardComes();
-    const share = data.notes ? Math.min(1, Math.max(0, data.notes.attention ?? 0.5)) : null, next = share === null ? { A: 0, F: 0 } : { A: share, F: 1 - share, reached: data.notes.reached || null, rank: data.notes.rank || null };
-    if (next.A !== notes.A || next.F !== notes.F || String(next.reached) !== String(notes.reached) || next.rank !== notes.rank) { notes = next; refreshNotes(); }
+    const share = data.notes ? Math.min(1, Math.max(0, data.notes.attention ?? 0.5)) : null, next = share === null ? { A: 0, F: 0 } : { A: share, F: 1 - share, reached: data.notes.reached || null, rank: data.notes.rank || null, change: data.notes.change || null };
+    if (next.A !== notes.A || next.F !== notes.F || String(next.reached) !== String(notes.reached) || next.rank !== notes.rank || JSON.stringify(next.change) !== JSON.stringify(notes.change)) { notes = next; refreshNotes(); }
     syncDrags(); tonesNow(); sc.wake();
   };
   function build() {

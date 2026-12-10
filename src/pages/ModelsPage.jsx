@@ -492,7 +492,8 @@ const LabFind = ({ computer, where, onDone }) => {
     const [busy, setBusy] = useState(false);
     const [started, setStarted] = useState({});
     const search = async () => {
-        if (!words.trim() || !computer) return;
+        if (!words.trim()) return;
+        if (!computer) { setFound({ problem: 'Searching and downloading need one of your computers, linked through the desktop app.' }); return; }
         setBusy(true);
         try {
             const answer = await modelService.getDeviceCatalogue(computer, { q: words.trim(), size: 8 });
@@ -853,7 +854,12 @@ const LabTab = ({ device, onSteps }) => {
     const [whyNot, setWhyNot] = useState(false);
     const [modelsRead, setModelsRead] = useState(0);
     const [grow, setGrow] = useState(0);
+    // How strongly the next run changes each kind of matrix, set on a pane: a share of the adapter strength.
+    const [strengths, setStrengths] = useState({});
     const [stage, setStage] = useState('materials');
+    const [isles, setIsles] = useState(null);
+    const islesKey = `mollama-lab-isles:${lab?.id || 'new'}`;
+    useEffect(() => { try { setIsles(JSON.parse(localStorage.getItem(islesKey) || 'null')); } catch { setIsles(null); } }, [islesKey]);
     const [pick, setPick] = useState(null);
     const [hover, setHover] = useState(null);
     const [side, setSide] = useState('before');
@@ -1000,7 +1006,7 @@ const LabTab = ({ device, onSteps }) => {
         setStage('lessons');
     }, 'The helper could not start.');
     const train = () => act(async () => {
-        setLab((await labService.train(lab.id, grow)).lab);
+        setLab((await labService.train(lab.id, grow, strengths)).lab);
         setStage('train');
     }, 'Training could not start.');
     const examine = () => act(async () => { setLab((await labService.exam(lab.id)).lab); setSide('before'); figure.current?.flip(0); }, 'The exam could not start.');
@@ -1098,16 +1104,21 @@ const LabTab = ({ device, onSteps }) => {
         states: JSON.parse(statesKey), labelStates: JSON.parse(labelKey), linkStates: JSON.parse(linkKey),
         exercises, exercise: exerciseNow?.id || null, helper: { model: helperName }, writing, book: hasBook,
         marks: stack ? stack.split(',').map(Number) : [], lessons: lab?.lessons.length || 0,
-        notes: adapter ? { attention: adapter.share, reached: adapter.reached, rank: adapter.r } : null,
+        notes: adapter ? { attention: adapter.share, reached: adapter.reached, rank: adapter.r, ...(job?.change ? { change: job.change } : {}) } : null,
+        isles: isles || undefined,
         exam: { tests },
         inset: narrow ? { t: 70, b: tall + 40 } : { l: rails.l, t: 30, r: rails.r, b: tall },
         insetLevel: narrow ? { t: 70, b: tall + 40 } : { l: rails.l, t: 60, r: Math.max(400, rails.r) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    }), [shape, exercises, exerciseNow?.id, stack, lab?.lessons.length, helperName, writing, hasBook, adapter?.share, tests, narrow, tall, rails, statesKey, labelKey, linkKey]);
+    }), [shape, exercises, exerciseNow?.id, stack, lab?.lessons.length, helperName, writing, hasBook, adapter?.share, tests, narrow, tall, rails, statesKey, labelKey, linkKey, isles, job?.change]);
     const context = { adapter, lab, book, shape, chosen, kind: lab?.kind || form.kind, helper: helperName, helperOf, tests, exercise: exerciseNow, side, job };
     const calls = {
         onPick: (value) => { setPick(value); setHover(null); }, onHover: setHover, onDrop, accepts,
-        onChange: (change) => { if (change.exam) setSide(change.exam); },
+        onChange: (change) => {
+            if (change.exam) setSide(change.exam);
+            // Where the person put the islands, kept in this browser for the project.
+            if (change.isles) { setIsles(change.isles); try { localStorage.setItem(islesKey, JSON.stringify(change.isles)); } catch { /* storage full or off */ } }
+        },
         onClose: () => { figure.current?.back(); }
     };
     useEffect(() => { if (figure.current) figure.current.update({}); }, [accepts]);
@@ -1217,6 +1228,20 @@ const LabTab = ({ device, onSteps }) => {
                     </Container>
                 </>
             ) : note('Choose an exercise at the helper and have it write.');
+            case 'file': {
+                const usual = ['query', 'value'].includes(p.name), share = strengths[p.name] ?? 1;
+                if (!usual) return note('The usual run leaves this kind of matrix alone, so it has no dial. A run that reaches every layer (Parts of the model it reaches, in the Train tab) changes it too.');
+                return (
+                    <>
+                        {note(`How strongly the next training changes every ${LAB_PANES[p.name] || p.name} pane, against the usual: Faint barely changes them, Twice changes them twice as much.`)}
+                        <ButtonGroup size="xs" selectable={false} justify="start">
+                            {[[0.25, 'Faint'], [0.5, 'Gentle'], [1, 'Usual'], [1.5, 'Strong'], [2, 'Twice']].map(([value, label]) => (
+                                <Button key={value} size="xs" selected={share === value} disabled={locked || Boolean(job && !canTrain)} onClick={() => setStrengths((now) => { const next = { ...now, [p.name]: value }; if (value === 1) delete next[p.name]; return next; })}>{label}</Button>
+                            ))}
+                        </ButtonGroup>
+                    </>
+                );
+            }
             case 'blank': return (
                 <>
                     {note('Instead of an adapter, new layers can be put into the model: copies of its own layers that start silent, so it answers as before, and only they learn.')}
@@ -1282,7 +1307,7 @@ const LabTab = ({ device, onSteps }) => {
                             </>
                         );
                     })()}
-                    <LabFind computer={computer} where={pc?.name || 'this computer'} onDone={() => setModelsRead((now) => now + 1)} />
+                    <LabFind computer={computer || device?.id || null} where={pc?.name || device?.name || 'this computer'} onDone={() => setModelsRead((now) => now + 1)} />
                     <Input size="sm" label="Name of the new model" value={form.name} onChange={set('name')} />
                 </>
             );
@@ -1654,6 +1679,14 @@ const TrainSetting = ({ one, value, mine, fitted, locked, onChange, onReset }) =
                 {one.type === 'number' && (
                     <Input type="number" size="xs" width="9rem" value={text} disabled={locked} aria-label={one.label} validationState={bad ? 'error' : 'default'} helpText={bad ? `${one.whole ? 'A whole number from' : 'From'} ${one.min} to ${one.max}` : ''} onChange={type} onBlur={() => { if (text.trim() === '' || bad) setText(String(value)); }} />
                 )}
+                {one.type === 'strengths' && one.parts.map(([part, label]) => (
+                    <Container key={part} layout="flex" align="center" justify="end" gap="xs" padding="none" wrap={false}>
+                        <Typography size="xxs" color="muted">{label}</Typography>
+                        <ButtonGroup size="xs" justify="end" selectable={false}>
+                            {[[0.25, '¼'], [0.5, '½'], [1, '1'], [2, '2']].map(([share, text]) => <Button key={share} size="xs" selected={(value?.[part] ?? 1) === share} disabled={locked} onClick={() => { const next = { ...(value || {}), [part]: share }; if (share === 1) delete next[part]; onChange(next); }}>{text}</Button>)}
+                        </ButtonGroup>
+                    </Container>
+                ))}
                 {one.type === 'number' && one.picks && (
                     <ButtonGroup size="xs" justify="end" selectable={false}>
                         {one.picks.map(([pick, label]) => <Button key={label} size="xs" selected={value === pick} disabled={locked} onClick={() => onChange(pick)}>{label}</Button>)}

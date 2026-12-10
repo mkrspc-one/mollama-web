@@ -316,7 +316,7 @@ export const labService = {
     editLesson: (id, lesson, card) => api.put(`/lab/${id}/lessons/${lesson}`, card),
     removeLesson: (id, lesson) => api.delete(`/lab/${id}/lessons/${lesson}`),
     // grow: new layers that learn instead of an adapter (the blank drawer).
-    train: (id, grow = 0) => api.post(`/lab/${id}/train`, grow ? { grow } : {}),
+    train: (id, grow = 0, strengths = {}) => api.post(`/lab/${id}/train`, { ...(grow ? { grow } : {}), ...(Object.keys(strengths).length ? { strengths } : {}) }),
     exam: (id) => api.post(`/lab/${id}/exam`, {}),
     // Your voice: which of two replies, in an order not said, sounds like the person.
     pick: (id, at, pick) => api.post(`/lab/${id}/exam/pick`, { at, pick }),
