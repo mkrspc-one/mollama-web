@@ -576,6 +576,9 @@ export const modelService = {
     // The ten best open models for a specialist's job by the public boards, marked as on that computer or not.
     // Mollama's ten recommended models for a specialist's job, each with its size and the computers that have it.
     specialistChoices: (id, all = false) => api.get(`/specialists/${id}/models`, { params: all ? { all: true } : {}, timeout: 60000 }),
+    // What setting a picture or 3D specialist up on one of the person's computers would download, and setting it up.
+    localSpecialistPlan: (id, device, model, picture) => api.get(`/specialists/${id}/local`, { params: { device, ...(model ? { model } : {}), ...(picture ? { picture } : {}) }, timeout: 30000 }),
+    localSpecialistSetUp: (id, device, model, picture) => api.post(`/specialists/${id}/local`, { device, ...(model ? { model } : {}), ...(picture ? { picture } : {}) }),
     listDownloads: () => api.get('/models/downloads', onViewed()),
     pauseDownload: (id) => api.post('/models/downloads/cancel', { id, action: 'pause' }, onViewed()),
     cancelDownload: (id) => api.post('/models/downloads/cancel', { id, action: 'cancel' }, onViewed()),

@@ -1869,6 +1869,59 @@ export const Steps = ({ steps, live = false }) => {
 
 // The model a specialist uses (Stage 8A): Mollama's ten recommended models for its job, best first by public
 // benchmarks. Each is used where it is, downloaded to one of the person's computers, or run on a rented card, all here.
+// Making pictures or 3D models on one of the person's own computers: before anything is downloaded, every part it
+// would take is listed with its size and what it is for, with whether the model fits the computer's graphics card,
+// beside the price of running it on Mollama's cards instead. Nothing is set up until the person says so.
+const LocalSetup = ({ tool, model, computers, onPaid }) => {
+    const { success, error: notifyError } = useNotification();
+    const [computer, setComputer] = useState(computers[0]?.id || null);
+    const [plan, setPlan] = useState(null);
+    const [busy, setBusy] = useState(false);
+    useEffect(() => {
+        if (!computer) return undefined;
+        let live = true;
+        setPlan(null);
+        modelService.localSpecialistPlan(tool.id, computer, model).then((answer) => { if (live) setPlan(answer); }).catch((error) => { if (live) setPlan({ can: false, reason: describeError(error, 'What it needs could not be read just now.') }); });
+        return () => { live = false; };
+    }, [tool.id, computer, model]);
+    const gb = (mb) => (mb >= 1024 ? `${(mb / 1024).toFixed(1)} GB` : `${Math.round(mb || 0)} MB`);
+    const setUp = async () => {
+        setBusy(true);
+        try {
+            await modelService.localSpecialistSetUp(tool.id, computer, model);
+            success(`Setting ${tool.name} up on ${plan.device.name}. You are told when it is ready; meanwhile it runs on Mollama's cards if you choose them.`);
+        } catch (error) {
+            notifyError(describeError(error, 'It could not be set up.'));
+        } finally { setBusy(false); }
+    };
+    return (
+        <Container layout="flex-column" gap="sm" padding="none" width="100%">
+            <Typography size="xs" weight="semibold">{tool.name} on your own computer</Typography>
+            {computers.length > 1 && <Select size="sm" label="Computer" width="100%" value={computer || ''} options={computers.map((one) => ({ value: one.id, label: one.name }))} onChange={(value) => setComputer(String(value))} />}
+            {!plan && <Typography size="xxs" color="muted">Reading what it needs…</Typography>}
+            {plan && !plan.can && <Typography size="xxs" color="warning">{plan.reason}</Typography>}
+            {plan?.can && (
+                <>
+                    {plan.items.length === 0
+                        ? <Typography size="xxs">Everything it needs is already on {plan.device.name}.</Typography>
+                        : (
+                            <>
+                                <Typography size="xxs" color="muted">Downloaded to {plan.device.name}, only if you set it up. {plan.where}</Typography>
+                                <Data data={plan.items.map((one) => ({ part: one.name, size: one.mb ? gb(one.mb) : 'size unknown', for: one.why }))} size="xs" flat fieldConfig={{ part: { label: 'What' }, size: { label: 'Size' }, for: { label: 'What it is for' } }} />
+                                <Typography size="xxs" weight="semibold">About {gb(plan.totalMb)} in all.</Typography>
+                            </>
+                        )}
+                    {plan.memoryGb && <Typography size="xxs" color={plan.fits ? 'muted' : 'warning'}>It needs about {plan.memoryGb} GB of graphics memory{plan.cardMb ? `; ${plan.device.name}'s card has ${gb(plan.cardMb)}` : ''}.{plan.fits ? '' : ' It would not fit.'}</Typography>}
+                    <Container layout="flex" gap="xs" padding="none" wrap>
+                        <Button size="xs" color="primary" disabled={busy || !plan.fits || plan.items.length === 0} onClick={setUp}><Icon name="FiDownload" size="xs" />{plan.items.length ? `Set it up (${gb(plan.totalMb)})` : 'Set up'}</Button>
+                        {plan.paid && <Button size="xs" onClick={onPaid}><Icon name="FiCloud" size="xs" />Use Mollama's cards: about ${(plan.paid.cents / 100).toFixed(2)} {plan.paid.per}</Button>}
+                    </Container>
+                    {plan.paid && <Typography size="xxs" color="muted">On Mollama's cards nothing is downloaded to your computer{plan.paid.model === 'TRELLIS' ? ', and 3D models are made with TRELLIS, which needs a larger card than most computers have' : ''}. Each one is paid from your credit, asked first.</Typography>}
+                </>
+            )}
+        </Container>
+    );
+};
 const SpecialistGet = ({ one, computers, rent, onDownload }) => {
     const card = rent && (rent.cards.filter((option) => (option.memoryMb || 0) >= (one.sizeMb || 0) * 1.25).sort((a, b) => a.price - b.price)[0] || rent.cards[0]);
     return (
@@ -1967,7 +2020,6 @@ const SpecialistChooser = ({ tool, on, pick, onChoose, disabled }) => {
     const [extra, setExtra] = useState(null);
     useEffect(() => {
         let live = true;
-        if (tool.media) return undefined;
         modelService.specialistChoices(tool.id).then((answer) => { if (live) setList(answer); }).catch(() => { if (live) setList({ models: [], computers: [] }); });
         rentalService.cards().then((answer) => { if (live) setRent(answer.on ? answer : null); }).catch(() => {});
         return () => { live = false; };
@@ -1991,6 +2043,9 @@ const SpecialistChooser = ({ tool, on, pick, onChoose, disabled }) => {
     };
     return (
         <Container layout="flex" align="center" gap="xs" padding="none" wrap={false}>
+            {on && tool.media && list?.computers?.length > 0 && (
+                <Button size="xs" genie={{ trigger: 'click', variant: 'popover', width: '440px', padding: 'md', content: <LocalSetup tool={tool} model={tool.makes === '3d' ? null : using} computers={list.computers} onPaid={() => onChoose({ on: true, pick: using ? { model: using, device: null } : null })} /> }}>At home</Button>
+            )}
             {on && !tool.media && chosen && list && !chosen.on?.length && (
                 <Button size="xs" genie={{ trigger: 'click', variant: 'popover', width: '220px', padding: 'xs', content: <SpecialistGet one={chosen} computers={list.computers} rent={rent} onDownload={download} /> }}>Get</Button>
             )}
