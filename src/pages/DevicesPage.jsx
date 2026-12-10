@@ -1,5 +1,5 @@
 import React, { useCallback, useEffect, useState } from 'react';
-import { Page, Container, Card, Typography, Button, ButtonGroup, Badge, Icon, Input, Frame, Select, Divider, Switch, Data, Genie } from '@components/Components';
+import { Page, Container, Card, Typography, Button, ButtonGroup, Badge, Icon, Input, Frame, Select, Divider, Switch, Data, Genie, ProgressBar } from '@components/Components';
 import { useNavigate, useSearchParams } from 'react-router-dom';
 import { useNotification } from '@contexts/NotificationContext';
 import { deviceService, desktopService, rentalService, skillService, describeError, formatGb, useGuide } from '../client/ai.client';
@@ -1015,6 +1015,50 @@ const SelfUpdate = ({ updater, current }) => {
     );
 };
 
+// Inside the desktop app: the folder Ollama keeps its models in, and a way to choose another. The app saves it for the
+// person's account, stops Ollama, moves the models already downloaded there when asked, and starts Ollama again.
+const ModelsFolder = () => {
+    const bridge = window.desktop.modelsFolder;
+    const [facts, setFacts] = useState(null);
+    const [picked, setPicked] = useState(null);
+    const [problem, setProblem] = useState(null);
+    const { confirm } = useNotification();
+    useEffect(() => { bridge.get().then(setFacts); return bridge.onChange(setFacts); }, [bridge]);
+    if (!facts) return null;
+    const gb = (n) => (n === null || n === undefined ? '' : `${(n / 1e9).toFixed(1)} GB`);
+    const apply = async (move) => {
+        setProblem(null);
+        if (move && !(await confirm(`Move every downloaded model to ${picked}? Ollama stops while they move and starts again after; chats wait meanwhile.`, { confirmLabel: 'Move them' }))) return;
+        const result = await bridge.set(picked, move);
+        if (result?.error) setProblem(result.error); else { setPicked(null); setFacts(result); }
+    };
+    return (
+        <Container layout="flex-column" gap="xs" padding="none" width="100%">
+            <Container layout="flex" align="center" justify="between" gap="xs" padding="none" width="100%" wrap={false}>
+                <Container layout="flex-column" padding="none" minWidth="0" flexFill>
+                    <Typography size="xs" weight="semibold">Models folder</Typography>
+                    <Typography size="xxs" color="muted" truncate title={facts.folder}>{facts.folder}{facts.free !== null ? ` · ${gb(facts.free)} free` : ''}</Typography>
+                </Container>
+                {facts.canChange && !facts.busy && <Button size="xs" onClick={async () => { const folder = await bridge.pick(); if (folder) setPicked(folder); }}><Icon name="FiFolder" size="xs" />Change</Button>}
+            </Container>
+            {facts.busy && <ProgressBar size="xs" width="100%" value={facts.total ? Math.round((facts.done / facts.total) * 100) : 0} color="primary" aria-label="Moving the models" />}
+            {facts.busy && <Typography size="xxs" color="muted">{facts.total ? `Moving the models: ${gb(facts.done)} of ${gb(facts.total)}.` : 'Changing the folder and starting Ollama again.'}</Typography>}
+            {picked && !facts.busy && (
+                <Container layout="flex-column" gap="xs" padding="none" width="100%">
+                    <Typography size="xxs">New folder: {picked}. Models are downloaded to it and loaded from it from now on.</Typography>
+                    <Container layout="flex" gap="xs" padding="none" wrap>
+                        <Button size="xs" color="primary" onClick={() => apply(true)}>Move my models there</Button>
+                        <Button size="xs" onClick={() => apply(false)}>Start it empty</Button>
+                        <Button size="xs" flat onClick={() => setPicked(null)}>Cancel</Button>
+                    </Container>
+                </Container>
+            )}
+            {!facts.canChange && <Typography size="xxs" color="muted">On Linux Ollama runs as a system service: set OLLAMA_MODELS in its service file to change this.</Typography>}
+            {problem && <Typography size="xxs" color="warning">{problem}</Typography>}
+        </Container>
+    );
+};
+
 // Inside the desktop app, the card for this computer says which version of the app it runs and offers a newer one.
 // An app that updates itself does it all (SelfUpdate); for an older one the installer downloads in the browser and
 // updates the app in place when it is run; sign-in and settings are kept.
@@ -1414,6 +1458,7 @@ const DeviceCard = ({ device, canManage, onChanged, onRemove, onPause, here, onS
                             note={`sooner at ${formatMoney(rental.limit)}, or after ${rental.idleMinutes} minutes with nothing running`} />
                     )}
                     {here && <AppUpdate />}
+                    {here && window.desktop?.modelsFolder && <ModelsFolder />}
                 </Container>
             )}
 

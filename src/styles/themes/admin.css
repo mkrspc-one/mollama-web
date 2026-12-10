@@ -27,8 +27,8 @@
   --warning-color: #E88E07;
   --warning-accent-color: color-mix(in srgb, #E88E07 80%, #000000);
   
-  --error-color: #B42F2D;
-  --error-accent-color: #73201C;
+  --error-color: #E0504A;
+  --error-accent-color: #B42F2D;
   
   /* Surface and Border Colors */
   --background-color: #141414;
@@ -51,7 +51,7 @@
   --tertiary-contrast-color: #141414;
   --success-contrast-color: #141414;
   --warning-contrast-color: #141414;
-  --error-contrast-color: #FFFFFF;
+  --error-contrast-color: #141414;
   --focus-ring-color: #EEC643;
     
   /* Overlay and Backdrop Colors */

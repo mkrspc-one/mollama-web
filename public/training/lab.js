@@ -24,7 +24,7 @@
  *   writing (the helper is writing now), book (one was given), marks [exercise index of each card in the tray, up to 12],
  *   lessons (how many were written), exam {tests:[{name, before, after}]}, notes {attention: share} once the model is
  *   trained (adapter sheets clip onto every layer; its own numbers stay), stage, inset {l, r, t, b} (pixels the page
- *   keeps free), insetLevel (the same while a layer is open) and states {book, helper, tray, model, exam, scratch, blank}:
+ *   keeps free), insetLevel (the same while a layer is open) and states {book, helper, tray, model, exam, blank}:
  *   each 'wait' (not reached yet, drawn plain), 'now' (the person's turn, primary), 'done' (success), 'warn' or 'err'.
  * on.read(text), on.pick(payload|null), on.hover(payload|null), on.change({exam}), on.drag(info|null), on.drop({what, on}),
  * on.accepts(what) -> [places], on.frame().
@@ -47,60 +47,117 @@ function mount({ HL, S, host, data, on = {} }) {
     return { attn, ffn, A, F, Fe, E, used: Math.min(D.used || 0, E), share: A / (A + F), emb, max: Math.max(...attn.map((f) => f.params), ...ffn.map((f) => f.params)) };
   };
 
-  // ---- one cabinet's measures, in world units
-  const DW = 22, DH = 17, GAP = 0.8, OW = DW + 2 * GAP, OH = DH + 2 * GAP, MUL = 1.6, SHF = 1.6, SIDE = 2.4, EDGE = 1.8;
-  const FH = 1.8, PLH = 5, TT = 2.4, FRONT = 2.2, TL = 44, OUT = 41.5, FWD = 18;
-  const dims = (cols, rows, bd) => {
-    const CW = cols * OW + (cols - 1) * MUL + 2 * SIDE, BH = rows * OH + (rows - 1) * SHF + 2 * EDGE, BZ0 = FH + PLH, BZ1 = BZ0 + BH;
-    return { cols, rows, bd, per: cols * rows, CW, BH, BZ0, BZ1, TZ: BZ1 + TT, cellX: (c) => SIDE + c * (OW + MUL) + GAP, cellZ: (r) => BZ1 - EDGE - (r + 1) * OH - r * SHF + GAP };
+  // ---- the model, measured: an optical bench of glass frames. A frame is a layer; the light (the question) shines
+  // through every frame in order, from the lamp to the screen of words. A bench holds eighteen frames, so a large model
+  // stands on several benches in a row, the light carried from one to the next by a relay lens.
+  const FT = 1.4, FY = 34, FZ = 32, FP = 8.5, END = 9, TS = 14, RAIL = 1.6, FZ0 = TS + RAIL, TZ = FZ0 + FZ, OUT = 40;
+  const PER = 18, COLS = 1, BD = FY + 12, Y0 = (BD - FY) / 2, CW = PER * FP + 2 * END, PITCH = CW + 16, BEAM_Z = FZ0 + FZ * 0.55, BEAM_Y = BD / 2, BSTEP = BD + 30, MIR = 11;
+  const benchY = (i) => -i * BSTEP, slotX = (i, r) => (i % 2 ? CW - END - (r + 1) * FP + (FP - FT) / 2 : END + r * FP + (FP - FT) / 2);
+  const MD = { per: PER, CW, bd: BD, TZ, cellX: (r) => END + r * FP + (FP - FT) / 2, cellZ: () => FZ0 };
+  const FLOOR = 2.4;
+  const WIN = { y0: 2.2, y1: FY - 2.2, z0: 2.2, z1: FZ - 2.2 };
+
+  // ---- the helper: a small cabinet, drawn as before (it is a model too, but here it only writes cards)
+  const H_DW = 22, H_DH = 17, H_GAP = 0.8, H_OW = H_DW + 2 * H_GAP, H_OH = H_DH + 2 * H_GAP, H_MUL = 1.6, H_SHF = 1.6, H_SIDE = 2.4, H_EDGE = 1.8, FH = 1.8, PLH = 5, H_TT = 2.4, FRONT = 2.2;
+  const hdims = (cols, rows, bd) => {
+    const CW_ = cols * H_OW + (cols - 1) * H_MUL + 2 * H_SIDE, BH = rows * H_OH + (rows - 1) * H_SHF + 2 * H_EDGE, BZ0 = FH + PLH, BZ1 = BZ0 + BH;
+    return { cols, rows, bd, CW: CW_, BH, BZ0, BZ1, TZ: BZ1 + H_TT, cellX: (c) => H_SIDE + c * (H_OW + H_MUL) + H_GAP, cellZ: (r) => BZ1 - H_EDGE - (r + 1) * H_OH - r * H_SHF + H_GAP };
   };
-  const MD = dims(3, 4, 50), HC = dims(2, 3, 40), PER = MD.per, COLS = MD.cols, BD = MD.bd, CW = MD.CW, PITCH = CW + 18;
-  const FW = 17, LEAF = 0.5, SPINE = 3, FLOOR = 2.4, MAXFOLD = 34, TZ = MD.TZ;
+  const HC = hdims(2, 3, 40);
 
   // ---- the room: where each station stands
-  const X_BP = 0, X_BOOK = 0, X_HELP = 88, X_TRAY = 168, Y_TRAY = 24, X_MODEL = 244, Y_BACK = -14, Y_BLANK = 30;
+  const X_BP = 0, X_BOOK = 0, X_HELP = 0, X_TRAY = 0, Y_TRAY = 0, X_MODEL = 0, Y_BACK = -14, Y_BLANK = 0;
   const EXAM_W = 134, EXAM_Y = 6, CARD_MAX = 12;
   const SLOT_Z = HC.TZ + 3;
 
-  // ---- geometry shared by every drawer
+  // ---- geometry shared by every frame, and the helper's
   const G = {
-    front: S.box(0, 0, 0, DW, FRONT, DH, { r: 1, b: 0.5 }),
-    frontLite: S.box(0, 0, 0, DW, 1.4, DH, { r: 1, b: 0.4 }),
-    holder: S.box(DW / 2 - 6.4, FRONT, DH - 6.8, DW / 2 + 6.4, FRONT + 0.7, DH - 2, { r: 0.7, b: 0.2 }),
-    knob: S.lathe([[0, 0], [2.1, 0], [2.1, 0.5], [1.3, 1.5], [0, 1.9]], { n: 14 }),
-    floor: S.box(2.1, -TL + 0.9, 1.6, DW - 2.1, 0, FLOOR, { b: 0.2 }),
-    wallL: S.box(1.2, -TL + 0.9, 1.6, 2.1, 0, 14, { b: 0.2 }),
-    wallR: S.box(DW - 2.1, -TL + 0.9, 1.6, DW - 1.2, 0, 14, { b: 0.2 }),
-    wallB: S.box(1.2, -TL, 1.6, DW - 1.2, -TL + 0.9, 14, { r: 0.3, b: 0.2 }),
-    runL: S.box(0.4, -TL + 2, 5.5, 1.2, -2, 7.2, { b: 0.15 }),
-    runR: S.box(DW - 1.2, -TL + 2, 5.5, DW - 0.4, -2, 7.2, { b: 0.15 }),
-    card: S.box(-8, -5.25, 0, 8, 5.25, 0.5, { r: 0.8, b: 0.15 })
+    card: S.box(-8, -5.25, 0, 8, 5.25, 0.5, { r: 0.8, b: 0.15 }),
+    hFront: S.box(0, 0, 0, H_DW, 1.4, H_DH, { r: 1, b: 0.4 }),
+    postL: S.box(0, 0, 0, FT, 2, FZ, { r: 0.3, b: 0.2 }),
+    postR: S.box(0, FY - 2, 0, FT, FY, FZ, { r: 0.3, b: 0.2 }),
+    barT: S.box(0, 2, FZ - 2, FT, FY - 2, FZ, { b: 0.2 }),
+    barB: S.box(0, 2, 0, FT, FY - 2, 2, { b: 0.2 }),
+    foot: S.box(-1.2, 3, -RAIL, FT + 1.2, FY - 3, 0, { r: 0.4, b: 0.2 }),
+    pulse: S.lathe(Array.from({ length: 7 }, (_, i) => { const t = -PI / 2 + i / 6 * PI; return [1.3 * Math.cos(t), 1.3 + 1.3 * Math.sin(t)]; }), { n: 12 })
   };
   S.mark(G.card, '+z', [[-6, 2.6], [6, 2.6]]);
   S.mark(G.card, '+z', [[-6, 0.6], [6, 0.6]]);
   S.mark(G.card, '+z', [[-6, -1.4], [2, -1.4]]);
-  const cardMarks = (g) => {
-    const cx = DW / 2, z0 = DH - 6.8, z1 = DH - 2;
-    S.mark(g, '+y', [[cx - 5.5, z0 + 0.9], [cx + 5.5, z0 + 0.9], [cx + 5.5, z1 - 0.9], [cx - 5.5, z1 - 0.9]], { closed: true });
-    S.mark(g, '+y', [[cx - 4, z0 + 2.4], [cx + 3, z0 + 2.4]]);
-    S.mark(g, '+y', [[cx - 4, z0 + 3.4], [cx + 1, z0 + 3.4]]);
+  {
+    const g = G.hFront;
+    for (let q = 1; q < 4; q++) S.mark(g, '+y', [[2 + q * (H_DW - 4) / 4, 2], [2 + q * (H_DW - 4) / 4, H_DH - 2]], { tone: 'lo' });
+    for (let q = 1; q < 3; q++) S.mark(g, '+y', [[2, 2 + q * (H_DH - 4) / 3], [H_DW - 2, 2 + q * (H_DH - 4) / 3]], { tone: 'lo' });
+    S.mark(g, '+y', [[2, 2], [H_DW - 2, 2], [H_DW - 2, H_DH - 2], [2, H_DH - 2]], { closed: true });
+  }
+  const hash = (...a) => { let h = 2166136261; for (const v of a) { h ^= Math.round(v * 977) + 0x9e3779b9; h = Math.imul(h, 16777619); } return ((h >>> 0) % 10000) / 10000; };
+  // One tile's tint: a weight is a signed number, so a tile leans toward the primary colour when it is above zero and the
+  // secondary when below, light to strong by how large it is; near zero the glass stays clear.
+  const tintOf = (u) => { const v = u * 2 - 1, a = Math.abs(v); return a < 0.25 ? null : `${v > 0 ? 'p' : 'n'}${a < 0.55 ? 1 : a < 0.82 ? 2 : 3}`; };
+  const tile = (g, key, y0, z0, y1, z1, u) => { const t = tintOf(u); if (t) S.mark(g, key, [[y0, z0], [y1, z0], [y1, z1], [y0, z1]], { tint: t }); };
+  // Hatching for one tile: its shade is how many strokes it carries (0 to 3), the way a pane's tile is darker or lighter.
+  const hatch = (g, key, y0, z0, y1, z1, shade) => {
+    const w = y1 - y0, h = z1 - z0;
+    for (let k = 1; k <= shade; k++) {
+      const f = k / (shade + 1), a = [y0 + w * f, z0], b = [y0, z0 + h * f], c = [y1, z0 + h * f], d = [y0 + w * f, z1];
+      S.mark(g, key, f <= 0.5 ? [[y0 + w * 2 * f, z0], [y0, z0 + h * 2 * f]] : [[y1, z0 + h * (2 * f - 1)], [y0 + w * (2 * f - 1), z1]], { tone: 'lo' });
+      void a; void b; void c; void d;
+    }
+  };
+  // Where the panes sit in a frame's window, each with its tensor's real shape (columns across, rows up), to one scale.
+  const paneLayout = () => {
+    const w = D.width, hd = w / D.heads, kvd = hd * D.kv, ffn = D.ffn, W = WIN.y1 - WIN.y0, H = WIN.z1 - WIN.z0, gp = 0.9;
+    const attn = M.attn.map((f) => ({ ...f, cw: f.cols, rh: f.rows }));
+    const rowA = attn.reduce((t, f) => t + f.cw, 0), hA = Math.max(...attn.map((f) => f.rh));
+    let ffnSet, rowF, hF;
+    if (M.E) {
+      const shown = Math.min(M.E, 8);
+      ffnSet = Array.from({ length: shown }, (_, e) => ({ e, files: M.ffn }));
+      rowF = shown * (M.ffn.reduce((t, f) => t + f.cols, 0)); hF = Math.max(...M.ffn.map((f) => f.rows));
+    } else { rowF = M.ffn.reduce((t, f) => t + f.cols, 0); hF = Math.max(...M.ffn.map((f) => f.rows)); }
+    const nA = attn.length, nF = M.E ? Math.min(M.E, 8) * 3 : M.ffn.length;
+    const k = Math.min((W - (nA - 1) * gp) / rowA, (W - (nF - 1) * gp) / rowF, (H - gp * 1.6) / (hA + hF));
+    const out = { attention: [], ffn: [], experts: [], k };
+    let y = WIN.y0; const zTop = WIN.z1;
+    for (const f of attn) { out.attention.push({ f, y0: y, y1: y + f.cw * k, z1: zTop, z0: zTop - f.rh * k }); y += f.cw * k + gp; }
+    const zF = zTop - hA * k - gp * 1.6;
+    y = WIN.y0;
+    if (M.E) {
+      for (let e = 0; e < Math.min(M.E, 8); e++) {
+        const panes = [];
+        for (const f of M.ffn) { panes.push({ f, y0: y, y1: y + f.cols * k, z1: zF, z0: zF - f.rows * k }); y += f.cols * k + gp; }
+        out.experts.push({ e, panes, y0: panes[0].y0, y1: panes[panes.length - 1].y1, z0: zF - hF * k, z1: zF });
+      }
+    } else for (const f of M.ffn) { out.ffn.push({ f, y0: y, y1: y + f.cols * k, z1: zF, z0: zF - f.rows * k }); y += f.cols * k + gp; }
+    const flip = (q) => { const a = FY - q.y1, b = FY - q.y0; q.y0 = a; q.y1 = b; };
+    for (const q of [...out.attention, ...out.ffn, ...out.experts.flatMap((x) => x.panes)]) flip(q);
+    for (const x of out.experts) { const a = FY - x.y1, b = FY - x.y0; x.y0 = a; x.y1 = b; }
+    return out;
+  };
+  // A closed frame's glass: the same panes, as outlines with a little shading, so every layer reads as tinted glass.
+  const glassOf = (lay, many) => {
+    const g = S.box(0, 0, 0, FT, FY, FZ, { r: 0.4, b: 0.25 });
+    for (const key of ['+x', '-x']) S.mark(g, key, [[2, 2], [FY - 2, 2], [FY - 2, FZ - 2], [2, FZ - 2]], { closed: true, tone: 'mid' });
+    const all = [...lay.attention, ...lay.ffn, ...lay.experts.flatMap((x) => x.panes)];
+    for (const [i, p] of all.entries()) {
+      S.mark(g, '+x', [[p.y0, p.z0], [p.y1, p.z0], [p.y1, p.z1], [p.y0, p.z1]], { closed: true, tone: 'lo' });
+      const n = Math.max(1, Math.min(many ? 4 : 2, Math.round((p.y1 - p.y0) / (many ? 3 : 5)))), m = Math.max(1, Math.min(many ? 5 : 3, Math.round((p.z1 - p.z0) / (many ? 3 : 5))));
+      for (let a = 0; a < n; a++) for (let b = 0; b < m; b++) {
+        const y0 = p.y0 + (p.y1 - p.y0) * a / n, y1 = p.y0 + (p.y1 - p.y0) * (a + 1) / n, z0 = p.z0 + (p.z1 - p.z0) * b / m, z1 = p.z0 + (p.z1 - p.z0) * (b + 1) / m;
+        tile(g, '+x', y0 + 0.25, z0 + 0.25, y1 - 0.25, z1 - 0.25, hash(i, a, b));
+      }
+    }
     return g;
   };
-  cardMarks(G.holder);
-  {
-    const g = G.frontLite;
-    S.mark(g, '+y', [[DW / 2 - 6.4, DH - 6.8], [DW / 2 + 6.4, DH - 6.8], [DW / 2 + 6.4, DH - 2], [DW / 2 - 6.4, DH - 2]], { closed: true });
-    S.mark(g, '+y', [[DW / 2 - 5.5, DH - 5.9], [DW / 2 + 5.5, DH - 5.9], [DW / 2 + 5.5, DH - 2.9], [DW / 2 - 5.5, DH - 2.9]], { closed: true });
-    S.mark(g, '+y', Array.from({ length: 14 }, (_, i) => [DW / 2 + 2 * Math.cos(i / 14 * 6.2832), 5 + 2 * Math.sin(i / 14 * 6.2832)]), { closed: true });
-  }
+  let GLASS = null;
   const frames = new Map();
   const frameGeoms = (d) => {
     const key = `${d.cols}.${d.rows}.${d.bd}`;
     if (frames.has(key)) return frames.get(key);
     const body = S.box(0, 0, d.BZ0, d.CW, d.bd, d.BZ1, { r: 1.2, b: 0.5 });
     for (let r = 0; r < d.rows; r++) for (let c = 0; c < d.cols; c++) {
-      const x0 = SIDE + c * (OW + MUL), z0 = d.BZ1 - EDGE - (r + 1) * OH - r * SHF;
-      S.mark(body, '+y', [[x0, z0], [x0 + OW, z0], [x0 + OW, z0 + OH], [x0, z0 + OH]], { closed: true });
+      const x0 = H_SIDE + c * (H_OW + H_MUL), z0 = d.BZ1 - H_EDGE - (r + 1) * H_OH - r * H_SHF;
+      S.mark(body, '+y', [[x0, z0], [x0 + H_OW, z0], [x0 + H_OW, z0 + H_OH], [x0, z0 + H_OH]], { closed: true });
     }
     S.mark(body, '+y', [[3.5, d.BZ0 + 0.6], [d.CW - 3.5, d.BZ0 + 0.6]], { tone: 'mid' });
     const g = {
@@ -113,9 +170,20 @@ function mount({ HL, S, host, data, on = {} }) {
     frames.set(key, g);
     return g;
   };
+  // A bench: a table with a slotted rail the frames stand in.
+  const benchGeoms = (() => {
+    const top = S.box(0, 0, TS - 2, CW, BD, TS, { r: 1.6, b: 0.6 });
+    S.mark(top, '+y', [[3, TS - 1], [CW - 3, TS - 1]], { tone: 'mid' });
+    const rail = S.box(END - 3, BEAM_Y - FY / 2 + 1, TS, CW - END + 3, BEAM_Y + FY / 2 - 1, FZ0, { r: 0.8, b: 0.3 });
+    for (let r = 0; r <= PER; r++) { const x = END + r * FP; S.mark(rail, '+z', [[x, BEAM_Y - FY / 2 + 2.5], [x, BEAM_Y + FY / 2 - 2.5]], { tone: 'lo' }); }
+    S.mark(rail, '+y', Array.from({ length: PER }, (_, r) => [END + r * FP + FP / 2, FZ0 - 0.8]).flatMap((p) => [p]), {});
+    const leg = (x, y) => S.box(x, y, 0, x + 3.4, y + 3.4, TS - 2, { r: 0.6, b: 0.3 });
+    const brace = S.box(6.4, 3.8, 4, CW - 6.4, 5.6, 6, { b: 0.2 }), brace2 = S.box(6.4, BD - 5.6, 4, CW - 6.4, BD - 3.8, 6, { b: 0.2 });
+    return { top, rail, legs: [leg(3, 3), leg(CW - 6.4, 3), leg(3, BD - 6.4), leg(CW - 6.4, BD - 6.4)], brace, brace2 };
+  })();
 
   // ---- state
-  let D, M, sc, root, mroot, floor = null, mat = null, cabs = [], list = [], words = null, tray = null, shelf = null, blank = null;
+  let D, M, LAYOUT = null, beam = { parts: [] }, pulse = null, sc, root, mroot, floor = null, mat = null, cabs = [], list = [], words = null, tray = null, shelf = null, blank = null;
   let book = null, helper = null, trayS = null, exam = null, scratch = null, cards = [];
   let floorKey = '', endsOn = 0, st = { sel: null, cab: -1, drawer: null, folder: null, file: -1 }, hovered = null, preview = null, added = 0, serial = 0;
   let notes = { A: 0, F: 0 }, input = null, exT = { side: 0, sp: null, last: -1 };
@@ -131,59 +199,142 @@ function mount({ HL, S, host, data, on = {} }) {
   const cabinetCount = (extra = 0) => Math.max(1, Math.ceil((list.length + extra) / PER));
   const layout = () => {
     L.n = Math.max(cabs.length, cabinetCount());
-    L.xModelEnd = X_MODEL + (L.n - 1) * PITCH + CW;
-    L.xBlank = L.xModelEnd + 16;
-    L.xExam = L.xBlank + 36 + 22;
-    L.xEnd = L.xExam + EXAM_W;
     L.matD = 22 + 12 * Math.log2(Math.max(D.ctx || 8192, 8192) / 8192);
-    L.matY0 = BD + 22; L.matY1 = L.matY0 + L.matD;
   };
 
-  // ---- floor and mat
-  function buildFloor() {
+  // ---- islands: no floor. Each station floats on its own island at a fixed place in space; what a step is about
+  // drifts toward the station it meets (the cards to the helper, then to the model; the exam desk to the model).
+  const ISLE = {};
+  const MOVED = {};   // how far the person has moved each island from where the step puts it
+  const RECT = {
+    book: [-8, 0, 68, 60], helper: [-8, -8, 74, 52], tray: [-8, -8, 58, 38], spare: [-6, -2, 42, 54], exam: [-8, -8, EXAM_W + 8, 52]
+  };
+  const modelRect = () => { const n = Math.max(1, L.n); return [LAMP_X - 26, benchY(n - 1) - 8, CW + MIR + 16, BD + 14 + L.matD + 8]; };
+  const homes = () => {
+    const mr = modelRect(), mx = 400, right = mx + mr[2] + 70;
+    return { book: [0, 0, 0], helper: [140, -110, 18], tray: [240, 60, -12], model: [mx, -30, 0], spare: [right, -150 - (L.n - 1) * 20, 28], exam: [right + 20, 40, 8] };
+  };
+  const STAGE_AT = {
+    lessons: (H) => ({ tray: [H.helper[0] + 100, H.helper[1] + 30, H.helper[2] + 4] }),
+    train: (H) => ({ tray: [H.model[0] + LAMP_X - 30, H.model[1] + modelRect()[3] + 34, H.model[2] + 6] }),
+    exam: (H) => ({ exam: [H.model[0] + modelRect()[2] + 34, H.model[1] + 30, H.model[2] + 4] }),
+    result: (H) => ({ exam: [H.model[0] + modelRect()[2] + 34, H.model[1] + 30, H.model[2] + 4] })
+  };
+  const isleParts = (x0, y0, x1, y1) => {
+    const r = 6, top = S.rr(x0, y0, x1, y1, r, 4), w = x1 - x0, d = y1 - y0, k = 0.3;
+    const under = S.rr(x0 + w * k, y0 + d * k, x1 - w * k, y1 - d * k, r * 0.6, 4);
+    const slab = S.prism(top, -3.2, 0, { b: 0.8 });
+    S.mark(slab, '+z', S.rr(x0 + 3, y0 + 3, x1 - 3, y1 - 3, r * 0.6, 4), { closed: true, tone: 'lo' });
+    const rock = S.prism(under, -3.2 - Math.min(18, Math.min(w, d) * 0.35), -3.2, { top, b: 0 });
+    return [slab, rock];
+  };
+  function buildIsles() {
     layout();
-    const key = [L.n, L.matY1.toFixed(1)].join();
+    const key = [L.n, L.matD.toFixed(1)].join();
     if (key === floorKey) return;
     floorKey = key;
-    for (const p of [floor, mat]) if (p) sc.remove(p);
-    const x0 = X_BP - 24, x1 = L.xEnd + 18, y0 = Y_BACK - 14, y1 = Math.max(L.matY1, 112) + 14;
-    floor = add(root, S.box(x0, y0, -1.4, x1, y1, 0, { r: 6, b: 0.5 }), 'floor', { station: 'floor', role: 'floor', piece: 'floor' }, { bg: true });
-    S.mark(floor.geom, '+z', [[x0 + 6, y0 + 6], [x1 - 6, y0 + 6], [x1 - 6, y1 - 6], [x0 + 6, y1 - 6]], { closed: true });
-    const mx0 = X_MODEL - 8, mx1 = L.xModelEnd + 8;
-    const g = S.box(mx0, L.matY0, 0, mx1, L.matY1, 0.9, { r: 3, b: 0.4 });
-    for (let j = 0; ; j++) {
-      const y = L.matY0 + 22 + 12 * j;
-      if (y > L.matY1 - 2) break;
-      S.mark(g, '+z', [[mx0 + 3, y], [mx1 - 3, y]]);
+    const H = homes(), rect = { ...RECT, model: modelRect() };
+    for (const name of Object.keys(H)) {
+      const old = ISLE[name];
+      const node = old ? old.node : sc.node(root, { pos: H[name] });
+      if (old) for (const p of old.parts) sc.remove(p);
+      const parts = isleParts(...rect[name]).map((g, k) => add(node, g, `isle.${name}.${k}`, { station: 'floor', role: 'floor', piece: `island-${name}` }, { bg: true }));
+      sc.hits = sc.hits.filter((h) => !(h.data.kind === 'isle' && h.data.name === name));
+      const r = rect[name], hit = sc.hit(node, [r[0], r[1], -20], [r[2], r[3], 0.6], { kind: 'isle', name, low: true, drag: true, main: parts[0], at: [(r[0] + r[2]) / 2, (r[1] + r[3]) / 2, 0] });
+      ISLE[name] = { node, home: H[name], parts, rect: r, hit };
     }
-    S.mark(g, '+z', [[mx0 + 4, L.matY0 + 4], [mx1 - 4, L.matY0 + 4], [mx1 - 4, L.matY1 - 4], [mx0 + 4, L.matY1 - 4]], { closed: true, tone: 'mid' });
-    mat = add(root, g, 'mat', { station: 'floor', role: 'mat', piece: 'desk-mat' }, { bg: true });
+    // the working space, on the model's island in front of the first bench: one line a doubling of the context
+    if (mat) sc.remove(mat);
+    const mx0 = LAMP_X - 18, mx1 = CW + 4, y0 = BD + 8, y1 = y0 + L.matD;
+    const g = S.box(mx0, y0, 0, mx1, y1, 0.9, { r: 3, b: 0.4 });
+    for (let j = 0; ; j++) { const y = y0 + 22 + 12 * j; if (y > y1 - 2) break; S.mark(g, '+z', [[mx0 + 3, y], [mx1 - 3, y]]); }
+    S.mark(g, '+z', [[mx0 + 4, y0 + 4], [mx1 - 4, y0 + 4], [mx1 - 4, y1 - 4], [mx0 + 4, y1 - 4]], { closed: true, tone: 'mid' });
+    mat = add(ISLE.model.node, g, 'mat', { station: 'floor', role: 'mat', piece: 'desk-mat' }, { bg: true });
+    L.mat = [mx0, y0, mx1, y1];
     sc.hits = sc.hits.filter((h) => h.data.kind !== 'desk');
-    sc.hit(root, [mx0, L.matY0, 0], [mx1, L.matY1, 1.2], { kind: 'desk', main: mat, low: true, at: [(mx0 + mx1) / 2, (L.matY0 + L.matY1) / 2, 0.9] });
+    sc.hit(ISLE.model.node, [mx0, y0, 0], [mx1, y1, 1.2], { kind: 'desk', main: mat, low: true, at: [(mx0 + mx1) / 2, (y0 + y1) / 2, 0.9] });
+  }
+  // Where each island is for this step: home, or drifted to the station it meets.
+  function driftIsles(now, snap) {
+    const H = homes(), at = (STAGE_AT[stageName] || (() => ({})))(H);
+    for (const [name, I] of Object.entries(ISLE)) {
+      const base = at[name] || H[name], off = MOVED[name] || [0, 0], to = [base[0] + off[0], base[1] + off[1], base[2]];
+      I.target = base;
+      ['x', 'y', 'z'].forEach((k, j) => (snap ? I.node.set(k, to[j]) : I.node.go(k, to[j], now, { dur: GLIDE })));
+    }
+  }
+  // An island's box in the world, where it is going.
+  const isleBox = (name) => {
+    const I = ISLE[name], t = I.node.tgt || I.node.cur, r = I.rect;
+    const top = { book: 36, helper: SLOT_Z + 16, tray: 14, model: TZ + 12, spare: FZ + 10, exam: 32 }[name];
+    return [t.x + r[0], t.y + r[1], t.z - 6, t.x + r[2], t.y + r[3], t.z + top];
+  };
+  const boxOfIsles = (names) => { const b = names.map(isleBox); return [0, 1, 2].map((k) => Math.min(...b.map((x) => x[k]))).concat([3, 4, 5].map((k) => Math.max(...b.map((x) => x[k])))); };
+  const wpt = (name, p) => { const t = ISLE[name].node.cur; return [t.x + p[0], t.y + p[1], t.z + p[2]]; };
+  // The process from beginning to end, island to island, for the page to draw as flow links: each runs from the edge of
+  // one island facing the next to the edge of that one, in a low arc, sampled on screen.
+  const LINKS = [['book', 'helper'], ['helper', 'tray'], ['tray', 'model'], ['model', 'exam'], ['spare', 'model']];
+  function links() {
+    if (!sc || !ISLE.book) return [];
+    const edge = (name, toward) => {
+      const I = ISLE[name], t = I.node.cur, r = I.rect, c = [t.x + (r[0] + r[2]) / 2, t.y + (r[1] + r[3]) / 2];
+      const dx = toward[0] - c[0], dy = toward[1] - c[1], hx = (r[2] - r[0]) / 2, hy = (r[3] - r[1]) / 2, k = Math.min(hx / Math.abs(dx || 1e-6), hy / Math.abs(dy || 1e-6));
+      return [c[0] + dx * k, c[1] + dy * k, t.z + 0.4];
+    };
+    const mid = (name) => { const I = ISLE[name], t = I.node.cur, r = I.rect; return [t.x + (r[0] + r[2]) / 2, t.y + (r[1] + r[3]) / 2]; };
+    return LINKS.map(([a, b]) => {
+      const pa = edge(a, mid(b)), pb = edge(b, mid(a)), lift = Math.min(40, Math.hypot(pb[0] - pa[0], pb[1] - pa[1]) * 0.18);
+      const pts = [];
+      for (let i = 0; i <= 16; i++) {
+        const u = i / 16, z = pa[2] + (pb[2] - pa[2]) * u + lift * 4 * u * (1 - u);
+        pts.push(sc.project([pa[0] + (pb[0] - pa[0]) * u, pa[1] + (pb[1] - pa[1]) * u, z]).map((v) => Math.round(v * 10) / 10));
+      }
+      return { id: `${a}-${b}`, pts };
+    });
   }
 
-  // ---- cabinets
+  // ---- benches
   function buildCabinet(i) {
-    const node = sc.node(mroot, { pos: [i * PITCH, 0, 0] });
+    const node = sc.node(mroot, { pos: [0, benchY(i), 0] });
     const cab = { i, node, parts: [], full: false };
-    const G2 = frameGeoms(MD), m = { station: 'model', cab: i, piece: `cabinet-${i + 1}` };
+    const m = { station: 'model', cab: i, piece: `bench-${i + 1}` };
     const A = (geom, id, o) => cab.parts.push(add(node, geom, `cab${i}.${id}`, m, o));
-    A(G2.body, 'body'); A(G2.top, 'top'); A(G2.plinth, 'plinth'); A(G2.skidA, 'skidA'); A(G2.skidB, 'skidB');
-    cab.hit = sc.hit(node, [-1.4, -1, 0], [CW + 1.4, BD + FRONT + 2.4, TZ], { kind: 'cabinet', i, main: cab.parts[0], low: true, at: [CW / 2, BD + FRONT, MD.BZ0 + MD.BH * 0.5] });
+    A(benchGeoms.top, 'top'); A(benchGeoms.rail, 'rail'); A(benchGeoms.brace, 'brace'); A(benchGeoms.brace2, 'brace2');
+    benchGeoms.legs.forEach((g, k) => A(g, `leg${k}`));
+    cab.beam = [];
+    cab.hit = sc.hit(node, [0, 0, 0], [CW, BD, TZ + 1], { kind: 'cabinet', i, main: cab.parts[0], low: true, at: [CW / 2, BD, TS] });
     cabs[i] = cab;
     return cab;
   }
+  // The light between frames: one short piece per gap, so every piece sorts with the glass on either side of it.
+  function buildBeam() {
+    for (const p of beam.parts) sc.remove(p);
+    beam.parts = [];
+    const n = list.length, nb = Math.max(1, Math.ceil(n / PER));
+    const bar = (a, b, id) => { if (Math.hypot(b[0] - a[0], b[1] - a[1]) < 0.4) return; const p = own(sc.bar(mroot, [a[0], a[1], BEAM_Z], [b[0], b[1], BEAM_Z], 0.32, { id: `beam.${id}`, n: 8, tone: 'pri', free: true }), { station: 'model', role: 'beam', cab: -1, drawer: null, folder: null, file: -1, piece: 'light' }); beam.parts.push(p); };
+    let seg = 0, at = [LAMP_X + 6.2, BEAM_Y];
+    for (let i = 0; i < nb; i++) {
+      const y = benchY(i) + BEAM_Y, xs = [];
+      for (let r = 0; r < PER && i * PER + r < n; r++) { const x = slotX(i, r); xs.push(i % 2 ? [x + FT, x] : [x, x + FT]); }
+      for (const [a, b] of xs) { bar(at, [a, y], seg++); at = [b, y]; }
+      const last = i === nb - 1, end = i % 2 ? -MIR : CW + MIR;
+      if (last) { bar(at, [screenX() + (i % 2 ? 2.3 : -0.7), y], seg++); break; }
+      bar(at, [end + (i % 2 ? 1.2 : -1.2), y], seg++);
+      bar([end, y - 1.2], [end, benchY(i + 1) + BEAM_Y + 1.2], seg++);
+      at = [end + (i % 2 ? 1.2 : -1.2), benchY(i + 1) + BEAM_Y];
+    }
+  }
 
-  // ---- drawers
-  function buildDrawer(d, cab, r, c) {
-    const node = sc.node(cab.node, { pos: [MD.cellX(c), BD, MD.cellZ(r)] });
+  // ---- frames: one a layer, standing in the bench's rail
+  function buildDrawer(d, cab, r) {
+    const node = sc.node(cab.node, { pos: [slotX(cab.i, r), Y0, FZ0], pivot: [FT / 2, FY / 2, 0] });
     d.node = node; d.cab = cab;
-    d.clip = { N: [0, 1, 0], get d() { return d.cab.node.cur.y + BD; } };
     d.parts = [];
-    d.front = own(sc.add(node, G.frontLite, { id: `${d.id}.front` }), { station: 'model', cab: cab.i, drawer: d, role: 'front', piece: `cabinet-${cab.i + 1}` });
+    const m = { station: 'model', cab: cab.i, drawer: d, role: 'front', piece: `bench-${cab.i + 1}` };
+    d.front = own(sc.add(node, GLASS.lite, { id: `${d.id}.glass` }), m);
     d.parts.push(d.front);
-    d.hit = sc.hit(node, [-0.5, -0.5, -0.5], [DW + 0.5, FRONT + 3.2, DH + 0.5], { kind: 'drawer', d, main: d.front, at: [DW / 2, FRONT, DH / 2] });
-    d.tray = sc.hit(node, [0.5, -TL, 0.5], [DW - 0.5, -0.5, 14], { kind: 'drawer', d, main: d.front, low: true, skip: true, at: [DW / 2, -TL / 2, 8] });
+    d.hit = sc.hit(node, [-0.6, -0.4, -RAIL], [FT + 0.6, FY + 0.4, FZ + 0.4], { kind: 'drawer', d, main: d.front, at: [FT, FY / 2, FZ * 0.6] });
+    d.tray = sc.hit(node, [-0.6, -0.4, -RAIL], [FT + 0.6, FY + 0.4, FZ + 0.4], { kind: 'drawer', d, main: d.front, low: true, skip: true, at: [FT, FY / 2, FZ / 2] });
     d.full = undefined;
     setFace(d);
   }
@@ -191,156 +342,82 @@ function mount({ HL, S, host, data, on = {} }) {
     const full = d.cab.full;
     if (d.full === full) return;
     d.full = full;
-    for (const p of d.face || []) { sc.remove(p); d.parts.splice(d.parts.indexOf(p), 1); }
-    d.face = [];
-    d.front.geom = full ? G.front : G.frontLite;
-    if (full) {
-      const m = { station: 'model', cab: d.cab.i, drawer: d, role: 'front', piece: `cabinet-${d.cab.i + 1}` };
-      const h = own(sc.add(d.node, G.holder, { id: `${d.id}.holder` }), m);
-      const k = own(sc.add(d.node, G.knob, { id: `${d.id}.knob`, pos: [DW / 2, FRONT, 5], R: S.frameZ([0, 1, 0]) }), m);
-      d.face.push(h, k);
-      d.parts.push(h, k);
-    }
+    if (!d.inner) d.front.geom = full ? GLASS.full : GLASS.lite;
     setDrawerNote(d);
   }
   function placeDrawers(animate) {
     const now = clock();
     list.forEach((d, idx) => {
       const slot = idx + (preview !== null && idx >= preview ? 1 : 0);
-      const ci = Math.floor(slot / PER), r = Math.floor((slot % PER) / COLS), c = slot % COLS;
+      const ci = Math.floor(slot / PER), r = slot % PER;
       const cab = cabs[ci];
-      if (!d.node) buildDrawer(d, cab, r, c);
+      if (!d.node) buildDrawer(d, cab, r);
       const n = d.node;
       if (d.cab !== cab) {
-        const from = d.cab, wx = from.node.cur.x + n.cur.x, wy = from.node.cur.y + n.cur.y;
         d.cab = cab;
         n.parent = cab.node;
-        n.set('x', wx - cab.node.cur.x); n.set('y', wy - cab.node.cur.y);
-        n.go('y', BD + 7, now, { dur: 330 });
-        cue(320, () => { if (d.cab === cab) n.go('y', BD + (st.drawer === d ? OUT : 0), clock(), { dur: 400 }); });
-        for (const p of [...d.parts, ...(d.inner || [])]) { p.m.cab = cab.i; p.m.piece = `cabinet-${cab.i + 1}`; }
+        for (const p of [...d.parts, ...(d.inner || [])]) { p.m.cab = cab.i; p.m.piece = `bench-${cab.i + 1}`; }
         setFace(d);
       }
-      if (animate) { n.go('x', MD.cellX(c), now, { dur: 700 }); n.go('z', MD.cellZ(r), now, { dur: 700 }); } else { n.set('x', MD.cellX(c)); n.set('z', MD.cellZ(r)); }
+      if (animate) n.go('x', slotX(ci, r), now, { dur: 700 }); else n.set('x', slotX(ci, r));
       d.slot = slot;
     });
   }
+  // Opening a layer: the frame slides out of the rail toward the person, rises, and turns its glass to face them.
   function openDrawer(d, open) {
-    d.node.go('y', BD + (open ? OUT : 0), clock(), { dur: 1300 });
+    const now = clock();
+    d.node.go('z', open ? FZ0 + FZ + 8 : FZ0, now, { dur: 1200 });
+    d.node.go('y', open ? Y0 + 10 : Y0, now, { delay: open ? 200 : 300, dur: 1100 });
+    d.node.go('yaw', open ? PI / 2 : 0, now, { delay: open ? 500 : 0, dur: 1100 });
     if (open && !d.inner) buildInterior(d);
     if (!open) cue(1500, () => { if (st.drawer !== d) dropInterior(d); });
   }
 
-  // ---- inside a drawer: tray, folders, files
+  // ---- inside an open frame: its panes, each a weight matrix of tinted tiles to its real shape
   function buildInterior(d) {
     const node = d.node, inner = (d.inner = []);
-    const m = (extra) => ({ station: 'model', cab: d.cab.i, drawer: d, role: 'tray', piece: `cabinet-${d.cab.i + 1}`, ...extra });
-    const T = (geom, id, extra = {}) => { const p = own(sc.add(node, geom, { id: `${d.id}.${id}`, clip: d.clip }), m(extra)); inner.push(p); return p; };
-    for (const k of ['floor', 'wallL', 'wallR', 'wallB', 'runL', 'runR']) T(G[k], k);
+    d.front.show = false;
+    const m = (extra) => ({ station: 'model', cab: d.cab.i, drawer: d, role: 'tray', piece: `bench-${d.cab.i + 1}`, ...extra });
+    for (const k of ['postL', 'postR', 'barT', 'barB']) inner.push(own(sc.add(node, G[k], { id: `${d.id}.${k}` }), m({ role: 'front' })));
+    inner.push(own(sc.add(node, GLASS.back, { id: `${d.id}.back` }), m({ role: 'front' })));
+    const lay = LAYOUT, li = layerOf(d);
     d.folders = [];
-    // guide cards between the folders, and the follower block that holds the cards upright at the back
-    const divider = (yc, tabX, id) => {
-      const g = S.box(2.4, yc - 0.1, FLOOR, DW - 2.4, yc + 0.1, FLOOR + 11.6, { b: 0.1 });
-      S.mark(g, '+y', [[3.4, FLOOR + 1.2], [DW - 3.4, FLOOR + 1.2]], { tone: 'mid' });
-      T(g, id);
-      const tg = S.box(tabX, yc - 0.1, FLOOR + 11.6, tabX + 4.6, yc + 0.1, FLOOR + 13.6, { r: 0.4, b: 0.1 });
-      S.mark(tg, '+y', [[tabX + 0.8, FLOOR + 12.2], [tabX + 3.8, FLOOR + 12.2], [tabX + 3.8, FLOOR + 13], [tabX + 0.8, FLOOR + 13]], { closed: true });
-      T(tg, `${id}Tab`);
+    const mkPane = (f, pane, j, FN, key, seed) => {
+      const { y0, y1, z0, z1 } = pane, fl = pane.f;
+      const fnode = sc.node(FN, { pos: [0, 0, 0] });
+      const g = S.box(FT * 0.3, y0, z0, FT * 0.7, y1, z1, { b: 0.04 });
+      const n = Math.max(2, Math.min(12, Math.round((y1 - y0) / 1.5))), mm = Math.max(2, Math.min(14, Math.round((z1 - z0) / 1.5)));
+      for (let a = 1; a < n; a++) S.mark(g, '+x', [[y0 + (y1 - y0) * a / n, z0], [y0 + (y1 - y0) * a / n, z1]], { tone: 'lo' });
+      for (let b = 1; b < mm; b++) S.mark(g, '+x', [[y0, z0 + (z1 - z0) * b / mm], [y1, z0 + (z1 - z0) * b / mm]], { tone: 'lo' });
+      for (let a = 0; a < n; a++) for (let b = 0; b < mm; b++) {
+        const ya = y0 + (y1 - y0) * a / n, yb = y0 + (y1 - y0) * (a + 1) / n, za = z0 + (z1 - z0) * b / mm, zb = z0 + (z1 - z0) * (b + 1) / mm;
+        tile(g, '+x', ya + 0.12, za + 0.12, yb - 0.12, zb - 0.12, hash(li, seed, j, a, b));
+      }
+      S.mark(g, '+x', [[y0, z0], [y1, z0], [y1, z1], [y0, z1]], { closed: true });
+      const p = own(sc.add(fnode, g, { id: `${d.id}.${key}.${fl.name}`, free: true }), m({ role: 'file', folder: key, file: j }));
+      inner.push(p);
+      const file = { j, node: fnode, part: p, plain: g, gridded: g, data: fl, pane };
+      file.hit = sc.hit(fnode, [0, y0, z0], [FT * 1.2, y1, z1], { kind: 'file', d, f, file, main: p, at: [FT, (y0 + y1) / 2, (z0 + z1) / 2] });
+      file.hit.on = true;
+      f.files.push(file);
     };
-    const follower = (yf) => {
-      const yb = Math.max(yf - 1.8, -TL + 1.2), g = S.box(2.4, yb, FLOOR, DW - 2.4, yb + 1.8, FLOOR + 9, { r: 0.3, b: 0.2 });
-      S.mark(g, '+y', [[5, FLOOR + 2], [DW - 5, FLOOR + 2], [DW - 5, FLOOR + 6.5], [5, FLOOR + 6.5]], { closed: true });
-      T(g, 'follower');
-    };
-    const y1 = -1.4, thick = (share, floor_) => Math.max(floor_, MAXFOLD * share), tA = thick(M.share, 2.4);
-    const mkFolder = (key, kind, y0, y1_, files, label) => {
-      const f = { key, kind, node: sc.node(node, {}), files: [], parts: [], label, y0, y1: y1_ };
-      const FN = f.node;
-      const P = (geom, id, extra = {}) => { const p = own(sc.add(FN, geom, { id: `${d.id}.${key}.${id}`, clip: d.clip, free: true }), m({ role: 'folder', folder: key, ...extra })); inner.push(p); f.parts.push(p); return p; };
-      const fx0 = (DW - FW) / 2, fx1 = fx0 + FW, t = y1_ - y0, backH = 12.5, frontH = 8.8, topZ = SPINE + backH;
-      P(S.box(fx0, y0, FLOOR, fx1, y1_, SPINE, { b: 0.15 }), 'spine');
-      const backG = S.box(fx0, y0, SPINE, fx1, y0 + LEAF, topZ, { r: 0.4, b: 0.2 });
-      S.mark(backG, '+y', [[fx0 + 1, topZ - 1.4], [fx1 - 1, topZ - 1.4]]);
-      f.main = P(backG, 'back');
-      const frontG = S.box(fx0, y1_ - LEAF, SPINE, fx1, y1_, SPINE + frontH, { r: 0.4, b: 0.2 });
-      S.mark(frontG, '+y', [[fx0 + 1, SPINE + frontH - 1.4], [fx1 - 1, SPINE + frontH - 1.4]]);
-      P(frontG, 'front');
-      const tabX = kind === 'attention' ? fx0 + 1.5 : fx1 - 6.7, tabG = S.box(tabX, y0, topZ, tabX + 5.2, y0 + LEAF, topZ + 2.2, { r: 0.5, b: 0.15 });
-      S.mark(tabG, '+y', [[tabX + 0.8, topZ + 0.6], [tabX + 4.4, topZ + 0.6], [tabX + 4.4, topZ + 1.6], [tabX + 0.8, topZ + 1.6]], { closed: true });
-      P(tabG, 'tab');
-      const gap = t - 2 * LEAF - 0.3, n = files.length;
-      files.forEach((fl, j) => {
-        const r = Math.sqrt(fl.params / M.max), wf = Math.max(3.6, (FW - 2) * r), hf = Math.max(3.4, 10.4 * r);
-        const yj = y0 + LEAF + 0.15 + (j + 1) * gap / (n + 1);
-        const fnode = sc.node(FN, { pos: [DW / 2, yj, SPINE] });
-        const geom = S.box(-wf / 2, 0, 0, wf / 2, 0.18, hf, { r: 0.4, b: 0.1 });
-        const gridded = S.box(-wf / 2, 0, 0, wf / 2, 0.18, hf, { r: 0.4, b: 0.1 });
-        fileEdge(geom, wf, hf);
-        const cells = Math.round(3 + 4 * r);
-        for (let q = 1; q < cells; q++) {
-          S.mark(gridded, '+y', [[-wf / 2 + 0.8 + (wf - 1.6) * q / cells, 0.8], [-wf / 2 + 0.8 + (wf - 1.6) * q / cells, hf - 0.8]]);
-          S.mark(gridded, '+y', [[-wf / 2 + 0.8, 0.8 + (hf - 1.6) * q / cells], [wf / 2 - 0.8, 0.8 + (hf - 1.6) * q / cells]]);
-        }
-        S.mark(gridded, '+y', [[-wf / 2 + 0.8, 0.8], [wf / 2 - 0.8, 0.8], [wf / 2 - 0.8, hf - 0.8], [-wf / 2 + 0.8, hf - 0.8]], { closed: true });
-        const p = own(sc.add(fnode, geom, { id: `${d.id}.${key}.${fl.name}`, free: true }), m({ role: 'file', folder: key, file: j }));
-        inner.push(p);
-        const file = { j, node: fnode, part: p, plain: geom, gridded, data: fl, hf, wf, yj };
-        file.hit = sc.hit(fnode, [-wf / 2 - 0.3, -0.5, 0], [wf / 2 + 0.3, 0.9, hf + 0.4], { kind: 'file', d, f, file, main: p, at: [0, 0.1, hf - 1] });
-        file.hit.on = false;
-        f.files.push(file);
-      });
-      const hd = { kind: 'folder', d, f, main: f.main };
-      f.hit = sc.hit(FN, [fx0, y0 - 0.2, SPINE], [fx1, y1_ + 0.2, topZ + 0.3], { ...hd, at: [fx0 + 3, y0 + 0.25, topZ - 0.5] });
-      sc.hit(FN, [tabX, y0 - 0.2, topZ], [tabX + 5.2, y0 + LEAF + 0.2, topZ + 2.4], { ...hd, skip: true });
+    const group = (key, kind, panes, label, extra = {}) => {
+      const FN = sc.node(node, {});
+      const f = { key, kind, node: FN, files: [], parts: [], label, ...extra };
+      panes.forEach((pane, j) => mkPane(f, pane, j, FN, key, kind === 'attention' ? 1 : 2 + (extra.e || 0)));
+      f.main = f.files[0].part;
+      f.parts = f.files.map((x) => x.part);
+      const y0 = Math.min(...panes.map((q) => q.y0)), y1 = Math.max(...panes.map((q) => q.y1)), z0 = Math.min(...panes.map((q) => q.z0)), z1 = Math.max(...panes.map((q) => q.z1));
+      Object.assign(f, { y0, y1, z0, z1 });
+      f.hit = sc.hit(FN, [0, y0 - 0.4, z0 - 0.4], [FT * 1.3, y1 + 0.4, z1 + 0.4], { kind: 'folder', d, f, main: f.main, low: true, at: [FT, y0 + 1.5, z1 - 1] });
       d.folders.push(f);
       return f;
     };
-    if (M.E) {
-      const used0 = (e) => e < M.used, total = MAXFOLD * (1 - M.share), pitch = Math.min(total / M.E, 1.6), th = Math.min(1.2, Math.max(0.3, pitch * 0.72));
-      let y = y1;
-      mkFolder('attention', 'attention', y - tA, y, M.attn, 'attention');
-      y = y - tA - 0.5;
-      for (let e = 0; e < M.E; e++) {
-        const used = e < M.used, hgt = 11 + (e % 3) + (used0(e) ? 1.8 : 0), FN = sc.node(node, {}), key = `expert${e}`, fx0 = (DW - FW) / 2, y0 = y - th;
-        const p = own(sc.add(FN, S.box(fx0, y0, FLOOR, fx0 + FW, y, FLOOR + hgt, { r: 0.4, b: 0.15 }), { id: `${d.id}.${key}`, clip: d.clip, free: true }), m({ role: 'folder', folder: key, used }));
-        inner.push(p);
-        const f = { key, kind: 'expert', e, used, node: FN, files: [], parts: [p], main: p, label: `expert ${e + 1}`, y0, y1: y, top: FLOOR + hgt };
-        const mkFile = (fl, j) => {
-          const r = Math.sqrt(fl.params / M.max), wf = Math.max(3.6, (FW - 2) * r), hf = Math.max(3.4, 10.4 * r);
-          const fnode = sc.node(FN, { pos: [DW / 2, y0 + 0.02 + j * 0.3, FLOOR + 0.2] });
-          const zclip = { N: [0, 0, 1], get d() { return d.cab.node.cur.z + d.node.cur.z + FN.cur.z + f.top; } };
-          const geom = S.box(-wf / 2, 0, 0, wf / 2, 0.18, hf, { r: 0.4, b: 0.1 });
-          fileEdge(geom, wf, hf);
-          const pp = own(sc.add(fnode, geom, { id: `${d.id}.${key}.${fl.name}`, clip: zclip, free: true }), m({ role: 'file', folder: key, file: j }));
-          inner.push(pp);
-          const file = { j, node: fnode, part: pp, plain: geom, gridded: geom, data: fl, hf, wf, yj: y0 };
-          file.hit = sc.hit(fnode, [-wf / 2 - 0.3, -0.5, 0], [wf / 2 + 0.3, 0.9, hf + 0.4], { kind: 'file', d, f, file, main: pp, at: [0, 0.1, hf - 1] });
-          file.hit.on = false;
-          f.files.push(file);
-        };
-        M.ffn.forEach(mkFile);
-        f.hit = sc.hit(FN, [fx0, y0 - 0.2, FLOOR], [fx0 + FW, y + 0.2, FLOOR + hgt + 0.3], { kind: 'folder', d, f, main: p, at: [DW / 2, y0 + th / 2, FLOOR + hgt - 0.5] });
-        d.folders.push(f);
-        y = y0 - (pitch - th);
-      }
-      divider(y + (pitch - th) - 0.3, 10.5, 'dividerB');
-      follower(y + (pitch - th) - 0.8);
-    } else {
-      mkFolder('attention', 'attention', y1 - tA, y1, M.attn, 'attention');
-      const tF = Math.max(2.4, MAXFOLD * (1 - M.share));
-      mkFolder('ffn', 'ffn', y1 - tA - 0.6 - tF, y1 - tA - 0.6, M.ffn, 'feed-forward');
-      divider(y1 - tA - 0.45, 3.5, 'dividerA');
-      const back = y1 - tA - 0.6 - tF;
-      divider(back - 0.9, 10.5, 'dividerB');
-      follower(back - 1.4);
-    }
+    group('attention', 'attention', lay.attention, 'attention');
+    if (M.E) lay.experts.forEach((x) => group(`expert${x.e}`, 'expert', x.panes, `expert ${x.e + 1}`, { e: x.e, used: x.e < M.used }));
+    else group('ffn', 'ffn', lay.ffn, 'feed-forward');
     setFolderNotes(d);
     tonesNow();
-  }
-  // a sheet's margin and the two holes of the rod it hangs on
-  function fileEdge(g, wf, hf) {
-    S.mark(g, '+y', [[-wf / 2 + 0.5, 0.5], [wf / 2 - 0.5, 0.5], [wf / 2 - 0.5, hf - 0.5], [-wf / 2 + 0.5, hf - 0.5]], { closed: true });
-    if (wf > 6) for (const k of [-1, 1]) S.mark(g, '+y', ring(k * wf * 0.24, hf - 1.4, 0.4, 8), { closed: true });
   }
   function dropInterior(d) {
     if (!d.inner) return;
@@ -349,98 +426,150 @@ function mount({ HL, S, host, data, on = {} }) {
     sc.hits = sc.hits.filter((h) => !gone.has(h.node));
     sc.nodes = sc.nodes.filter((n) => !gone.has(n));
     d.inner = null; d.folders = null; d.ftags = [];
+    d.front.show = true;
+    d.front.geom = d.cab.full ? GLASS.full : GLASS.lite;
   }
 
-  // ---- adapter sheets: clipped onto the parts of every layer the training gave an adapter. The model's own numbers stay.
+  // ---- film: the adapter. Two thin strips laid on each pane the training reached (rows x rank down its side, rank x
+  // columns across its top); the glass underneath is not touched. A closed frame wears one strip on its top bar.
+  const reachedOf = () => (notes.reached && notes.reached.length ? notes.reached : [...(notes.A > 0 ? ['query', 'value'] : []), ...(notes.F > 0 ? ['gate', 'up', 'down'] : [])]);
   const noteR = () => (notes.A + notes.F > 0 ? notes.A / (notes.A + notes.F) : 0.5);
   function setDrawerNote(d) {
     for (const t of d.tags || []) { sc.remove(t); d.parts.splice(d.parts.indexOf(t), 1); }
     d.tags = [];
-    if ((!d.cab.full && list.length > 48) || notes.A + notes.F <= 0 || !d.node) return;
-    const r = noteR(), ha = 2.6 + 6.4 * r, hf = 2.6 + 6.4 * (1 - r), y0 = d.cab.full ? FRONT : 1.4, m = { station: 'model', cab: d.cab.i, drawer: d, role: 'front', note: true, piece: `cabinet-${d.cab.i + 1}` };
-    for (const [x0, h, id] of [[1, ha, 'tagA'], [DW - 7.4, hf, 'tagF']].filter((one, k) => (k ? notes.F : notes.A) > 0)) {
-      const t = own(sc.add(d.node, S.box(x0, y0, 0.8, x0 + 6.4, y0 + 0.6, 0.8 + h, { r: 0.6, b: 0.15 }), { id: `${d.id}.${id}` }), m);
-      d.tags.push(t); d.parts.push(t);
-    }
+    if (notes.A + notes.F <= 0 || !d.node) return;
+    const m = { station: 'model', cab: d.cab.i, drawer: d, role: 'front', note: true, piece: `bench-${d.cab.i + 1}` };
+    const t = own(sc.add(d.node, S.box(-0.25, 5, FZ - 1.2, FT + 0.25, FY - 5, FZ + 0.5, { r: 0.4, b: 0.1 }), { id: `${d.id}.film` }), m);
+    d.tags.push(t); d.parts.push(t);
   }
   function setFolderNotes(d) {
     for (const t of d.ftags || []) { if (d.inner) d.inner.splice(d.inner.indexOf(t), 1); sc.remove(t); }
     d.ftags = [];
     if (notes.A + notes.F <= 0 || !d.folders) return;
-    const r = noteR();
-    for (const f of d.folders) {
-      if (f.kind === 'expert' || (f.kind === 'attention' ? notes.A : notes.F) <= 0) continue;
-      const share = f.kind === 'attention' ? r : 1 - r, fx0 = (DW - FW) / 2, fx1 = fx0 + FW, topZ = SPINE + 12.5, y0 = f.y0, h = 3 + 6.5 * share, nx0 = f.kind === 'attention' ? fx1 - 9.6 : fx0 + 1.2;
-      const plate = S.box(nx0, y0 - 0.3, topZ - h, nx0 + 8.4, y0, topZ, { r: 0.7, b: 0.1 });
-      const bar = S.box(nx0, y0 - 0.3, topZ, nx0 + 8.4, y0 + LEAF + 0.5, topZ + 0.7, { b: 0.1 });
-      for (const [g, id] of [[plate, 'tag'], [bar, 'clip']]) {
-        const p = own(sc.add(f.node, g, { id: `${d.id}.${f.key}.${id}`, tone: 'pri', clip: d.clip }), { station: 'model', cab: d.cab.i, drawer: d, role: 'folder', folder: f.key, note: true, piece: `cabinet-${d.cab.i + 1}` });
+    const reached = reachedOf(), rk = notes.rank || 16, kk = LAYOUT.k;
+    for (const f of d.folders) for (const file of f.files) {
+      if (!reached.includes(file.data.name)) continue;
+      const { y0, y1, z0, z1 } = file.pane, sw = Math.max(0.7, Math.min((y1 - y0) * 0.3, rk * kk * 6)), sh = Math.max(0.7, Math.min((z1 - z0) * 0.3, rk * kk * 6));
+      for (const [g, id] of [[S.box(FT * 0.75, y0, z0, FT * 0.95, y0 + sw, z1, { b: 0.03 }), 'side'], [S.box(FT * 0.75, y0, z1 - sh, FT * 0.95, y1, z1, { b: 0.03 }), 'top']]) {
+        const p = own(sc.add(file.node, g, { id: `${d.id}.${f.key}.${file.data.name}.film${id}`, tone: 'pri' }), { station: 'model', cab: d.cab.i, drawer: d, role: 'folder', folder: f.key, note: true, piece: `bench-${d.cab.i + 1}` });
         d.inner.push(p); d.ftags.push(p); f.parts.push(p);
       }
     }
   }
+  // A dot of light from the lamp through every frame to the screen, where its word lights up. It runs while the
+  // person is on a stage about the model, and never under reduced motion.
+  const still = () => typeof matchMedia === 'function' && matchMedia('(prefers-reduced-motion: reduce)').matches;
+  let shining = 0;
+  function shine() {
+    if (!sc || still() || !tray) return;
+    const x0 = LAMP_X + 6.2, nb = lastBench() + 1, path = [[x0, BEAM_Y]];
+    for (let i = 0; i < nb; i++) {
+      const y = benchY(i) + BEAM_Y;
+      if (i === nb - 1) { path.push([screenX() + (i % 2 ? 2.3 : -1.4), y]); break; }
+      const end = i % 2 ? -MIR : CW + MIR;
+      path.push([end, y], [end, benchY(i + 1) + BEAM_Y]);
+    }
+    if (!pulse) pulse = own(sc.add(sc.node(mroot, { pos: [x0, BEAM_Y, BEAM_Z - 1.3] }), G.pulse, { id: 'beam.pulse', tone: 'pri', free: true }), { station: 'model', role: 'beam', cab: -1, drawer: null, folder: null, file: -1, piece: 'light' });
+    const n = pulse.node, run = (shining += 1), legs = path.slice(1).map((p, k) => Math.hypot(p[0] - path[k][0], p[1] - path[k][1])), total = legs.reduce((a, b) => a + b, 0), DUR = 1600 + 900 * nb;
+    pulse.show = true;
+    n.set('x', x0); n.set('y', BEAM_Y);
+    let t = 0;
+    path.slice(1).forEach((p, k) => { const dur = Math.max(40, DUR * legs[k] / (total || 1)); cue(t, () => { if (run !== shining || !pulse) return; const c = clock(); n.go('x', p[0], c, { dur }); n.go('y', p[1], c, { dur }); }); t += dur; });
+    cue(DUR, () => { if (run !== shining || !tray) return; pulse.show = false; tray.spot.setTone('hi', true); cue(700, () => tray && tray.spot.setTone('hi', false)); });
+  }
+  const SHINE_ON = ['train', 'exam', 'result'];
+  function shineLoop() {
+    if (!sc) return;
+    if (SHINE_ON.includes(stageName) && !st.drawer) shine();
+    cue(4200, shineLoop);
+  }
   const refreshNotes = () => { for (const d of list) if (d.node) { setDrawerNote(d); if (d.inner) setFolderNotes(d); } tonesNow(); };
 
-  // ---- the index box on the first cabinet and the out-tray on the last
+  // ---- the lamp before the first bench (the token embedding table turns each word into light) and the screen of
+  // words after the last (the output head: where the light lands is the next word)
+  const LAMP_X = -22;
+  const lastBench = () => Math.max(0, Math.ceil(list.length / PER) - 1);
+  const screenX = () => (lastBench() % 2 ? -12 : CW + 12);
   function buildEnds() {
     for (const p of [...(words ? words.parts : []), ...(tray ? tray.parts : [])]) sc.remove(p);
     for (const g of [words, tray]) if (g) { sc.hits = sc.hits.filter((h) => h.node !== g.node); sc.nodes = sc.nodes.filter((n) => n !== g.node); }
     const last = cabs[cabs.length - 1];
     endsOn = last.i;
-    words = { parts: [], node: sc.node(cabs[0].node, {}) };
-    const W = (geom, id, o) => { const p = add(words.node, geom, `words.${id}`, { station: 'model', cab: 0, role: 'words', piece: 'index-box' }, o); words.parts.push(p); return p; };
-    const bx0 = 10, bx1 = 40, by0 = 12, by1 = 33;
-    words.main = W(S.box(bx0, by0, TZ, bx1, by1, TZ + 0.9, { r: 0.6, b: 0.2 }), 'floor');
-    W(S.box(bx0, by0, TZ + 0.9, bx1, by0 + 1, TZ + 7.4, { r: 0.5, b: 0.2 }), 'back');
-    W(S.box(bx0, by1 - 1, TZ + 0.9, bx1, by1, TZ + 4.4, { r: 0.5, b: 0.2 }), 'front');
-    W(S.box(bx0, by0 + 1, TZ + 0.9, bx0 + 1, by1 - 1, TZ + 7.4, { b: 0.2 }), 'left');
-    W(S.box(bx1 - 1, by0 + 1, TZ + 0.9, bx1, by1 - 1, TZ + 7.4, { b: 0.2 }), 'right');
-    for (let i = 0; i < 5; i++) {
-      const y = by0 + 3 + i * 3.6;
-      W(S.box(bx0 + 1.4, y, TZ + 0.9, bx1 - 1.4, y + 0.5, TZ + 5 + (i % 3) * 0.9, { r: 0.4, b: 0.1 }), `card${i}`);
+    words = { parts: [], node: sc.node(mroot, {}) };
+    const lb = lastBench(), flip = lb % 2 === 1;
+    const W = (geom, id, o) => { const p = add(words.node, geom, `words.${id}`, { station: 'model', cab: 0, role: 'words', piece: 'lamp' }, o); words.parts.push(p); return p; };
+    const lx = LAMP_X - 18;
+    W(S.box(lx, BEAM_Y - 9, 0, lx + 16, BEAM_Y + 9, 2.4, { r: 1.4, b: 0.5 }), 'base');
+    W(S.cyl(0, 0, 1.6, 2.4, BEAM_Z - 6, { n: 12, b: 0.3 }), 'post', { pos: [lx + 8, BEAM_Y, 0] });
+    const house = S.box(lx, BEAM_Y - 7, BEAM_Z - 6, lx + 16, BEAM_Y + 7, BEAM_Z + 7, { r: 2, b: 0.6 });
+    for (let q = 0; q < 4; q++) S.mark(house, '+y', [[lx + 3 + q * 2.6, BEAM_Z + 2], [lx + 3 + q * 2.6, BEAM_Z + 5.4]], { tone: 'lo' });
+    words.main = W(house, 'house');
+    W(S.cyl(0, 0, 4.6, 0, 4, { n: 18, b: 0.5 }), 'lens', { pos: [lx + 16, BEAM_Y, BEAM_Z], R: S.frameZ([1, 0, 0]) });
+    // the slide holder: the words go in here and come out as light
+    const SX = LAMP_X + 4.2, slide = S.box(SX - 0.8, BEAM_Y - 6, BEAM_Z - 6, SX + 0.8, BEAM_Y + 6, BEAM_Z + 6, { r: 0.5, b: 0.15 });
+    for (let q = 0; q < 4; q++) S.mark(slide, '+x', [[BEAM_Y - 4, BEAM_Z + 3.6 - q * 2.4], [BEAM_Y + 4 - (q % 2) * 2.4, BEAM_Z + 3.6 - q * 2.4]]);
+    W(slide, 'slide');
+    W(S.box(SX - 2.4, BEAM_Y - 3, 0, SX + 2.4, BEAM_Y + 3, 2, { r: 0.6, b: 0.3 }), 'slideFoot');
+    W(S.box(SX - 0.7, BEAM_Y - 0.9, 2, SX + 0.7, BEAM_Y + 0.9, BEAM_Z - 6, { b: 0.2 }), 'slideStem');
+    words.hit = sc.hit(words.node, [lx, BEAM_Y - 9, 0], [SX + 2.4, BEAM_Y + 9, BEAM_Z + 8], { kind: 'words', main: words.main, at: [lx + 8, BEAM_Y + 7, BEAM_Z] });
+    tray = { parts: [], node: sc.node(mroot, { pos: [0, benchY(lb), 0] }) };
+    const face = flip ? '+x' : '-x';
+    const Tt = (geom, id, o) => { const p = add(tray.node, geom, `guess.${id}`, { station: 'model', cab: last.i, role: 'guess', piece: 'screen' }, o); tray.parts.push(p); return p; };
+    const sx = screenX(), sy0 = BEAM_Y - 22, sy1 = BEAM_Y + 22, sz0 = TS - 4, sz1 = TZ + 10;
+    const scr = S.box(sx, sy0, sz0, sx + 1.6, sy1, sz1, { r: 1, b: 0.3 });
+    // rows of words on the screen; the light lands on one
+    for (let r = 0; r < 7; r++) for (let c = 0; c < 3; c++) {
+      const z = sz1 - 6 - r * 5, y = sy0 + 4 + c * 13.5, w = 6 + 5 * hash(r, c);
+      S.mark(scr, face, [[y, z], [y + w, z]], { tone: r === 3 && c === 1 ? 'mid' : 'lo' });
     }
-    words.hit = sc.hit(words.node, [bx0, by0, TZ], [bx1, by1, TZ + 8.5], { kind: 'words', main: words.main });
-    tray = { parts: [], node: sc.node(last.node, {}) };
-    const Tt = (geom, id, o) => { const p = add(tray.node, geom, `guess.${id}`, { station: 'model', cab: last.i, role: 'guess', piece: 'out-tray' }, o); tray.parts.push(p); return p; };
-    const tx0 = 10, tx1 = 42, ty0 = 12, ty1 = 34;
-    tray.main = Tt(S.box(tx0, ty0, TZ, tx1, ty1, TZ + 0.9, { r: 1, b: 0.2 }), 'floor');
-    Tt(S.box(tx0, ty0, TZ + 0.9, tx1, ty0 + 0.9, TZ + 5, { r: 0.5, b: 0.2 }), 'back');
-    Tt(S.box(tx0, ty0 + 0.9, TZ + 0.9, tx0 + 0.9, ty1, TZ + 5, { r: 0.5, b: 0.2 }), 'left');
-    Tt(S.box(tx1 - 0.9, ty0 + 0.9, TZ + 0.9, tx1, ty1, TZ + 5, { r: 0.5, b: 0.2 }), 'right');
-    for (let i = 0; i < 3; i++) Tt(S.box(tx0 + 2 + (i % 2) * 1.2, ty0 + 2.6 + i * 1.1, TZ + 0.9 + i * 0.32, tx1 - 2 - ((i + 1) % 2) * 1.2, ty1 - 1.6, TZ + 1.2 + i * 0.32, { r: 0.4, b: 0.08 }), `sheet${i}`);
-    tray.hit = sc.hit(tray.node, [tx0, ty0, TZ], [tx1, ty1, TZ + 5.5], { kind: 'guess', main: tray.main });
+    S.mark(scr, face, [[sy0 + 1.5, sz0 + 1.5], [sy1 - 1.5, sz0 + 1.5], [sy1 - 1.5, sz1 - 1.5], [sy0 + 1.5, sz1 - 1.5]], { closed: true });
+    tray.main = Tt(scr, 'screen');
+    Tt(S.box(sx - 4, sy0 + 2, 0, sx + 5, sy0 + 7, 2.4, { r: 0.8, b: 0.3 }), 'footA'); Tt(S.box(sx - 4, sy1 - 7, 0, sx + 5, sy1 - 2, 2.4, { r: 0.8, b: 0.3 }), 'footB');
+    Tt(S.box(sx + 1.6, sy0 + 3.6, 2.4, sx + 3, sy0 + 5.4, sz0 + 6, { b: 0.2 }), 'legA'); Tt(S.box(sx + 1.6, sy1 - 5.4, 2.4, sx + 3, sy1 - 3.6, sz0 + 6, { b: 0.2 }), 'legB');
+    tray.spot = Tt(S.cyl(0, 0, 2.4, 0, 0.4, { n: 16, b: 0.1 }), 'spot', { pos: [flip ? sx + 2 : sx - 0.4, BEAM_Y, BEAM_Z], R: S.frameZ([flip ? 1 : -1, 0, 0]), tone: 'pri' });
+    tray.hit = sc.hit(tray.node, [sx - 4, sy0, 0], [sx + 5, sy1, sz1], { kind: 'guess', main: tray.main, at: [sx, BEAM_Y, BEAM_Z] });
+    const Mr = (geom, id, o) => { const p = add(mroot, geom, `light.${id}`, { station: 'model', cab: 0, role: 'guess', piece: 'mirrors' }, o); tray.parts.push(p); return p; };
+    // two mirrors at the end of each bench turn the light onto the next one
+    for (const c of cabs) {
+      if (c.i >= lb) continue;
+      const x = c.i % 2 ? -MIR : CW + MIR;
+      for (const [k, y, a] of [[0, benchY(c.i) + BEAM_Y, c.i % 2 ? -1 : 1], [1, benchY(c.i + 1) + BEAM_Y, c.i % 2 ? 1 : -1]]) {
+        const R = [Math.cos(PI / 4 * a), -Math.sin(PI / 4 * a), 0, Math.sin(PI / 4 * a), Math.cos(PI / 4 * a), 0, 0, 0, 1];
+        Mr(S.box(x - 3.4, y - 3.4, 0, x + 3.4, y + 3.4, 2, { r: 0.8, b: 0.3 }), `mirrorFoot${c.i}${k}`);
+        Mr(S.cyl(0, 0, 0.9, 2, BEAM_Z - 4, { n: 10, b: 0.2 }), `mirrorPost${c.i}${k}`, { pos: [x, y, 0] });
+        Mr(S.box(-0.5, -4, -3.6, 0.5, 4, 3.6, { r: 0.6, b: 0.2 }), `mirror${c.i}${k}`, { pos: [x, y, BEAM_Z], R });
+      }
+    }
+    buildBeam();
   }
 
   // ---- the shelf and its blank drawer
   function buildShelf() {
     if (shelf) { for (const p of shelf.parts) sc.remove(p); sc.hits = sc.hits.filter((h) => h.node !== shelf.node && h.node.parent !== shelf.node); sc.nodes = sc.nodes.filter((n) => n !== shelf.node && n.parent !== shelf.node); }
-    shelf = { parts: [], node: sc.node(root, { pos: [L.xBlank, Y_BLANK, 0] }), x0: L.xBlank };
+    shelf = { parts: [], node: sc.node(ISLE.spare.node, { pos: [0, 0, 0] }), x0: 0 };
     const Sh = (geom, id, o) => { const p = add(shelf.node, geom, `shelf.${id}`, { station: 'blank', role: 'shelf', piece: 'drawer-shelf' }, o); shelf.parts.push(p); return p; };
-    Sh(S.box(0, 4, FH, 36, 48, 28, { r: 1.5, b: 0.6 }), 'stand');
-    Sh(S.box(-1.5, 2.5, 28, 37.5, 49.5, 30.4, { r: 2, b: 0.8 }), 'top');
+    Sh(S.box(0, 4, FH, 36, 48, 4.6, { r: 1.5, b: 0.6 }), 'stand');
+    Sh(S.box(8, 6, 4.6, 28, 46, 6.2, { r: 1, b: 0.4 }), 'top');
     Sh(S.box(3, 6, 0, 33, 13, FH, { r: 1, b: 0.3 }), 'skidA');
     Sh(S.box(3, 39, 0, 33, 46, FH, { r: 1, b: 0.3 }), 'skidB');
-    S.mark(shelf.parts[0].geom, '+y', [[3, 20], [33, 20], [33, 26], [3, 26]], { closed: true });
     buildBlank();
   }
   function buildBlank() {
     if (blank) { for (const p of blank.parts) sc.remove(p); sc.hits = sc.hits.filter((h) => h !== blank.hit); sc.nodes = sc.nodes.filter((nn) => nn !== blank.node); blank = null; }
     if (added >= MAX_ADD) return;
-    const node = sc.node(shelf.node, { pos: [7, 47, 30.4] });
-    blank = { node, parts: [], rest: [7, 47, 30.4] };
+    const node = sc.node(shelf.node, { pos: [17.3, 43, 6.2] });
+    blank = { node, parts: [], rest: [17.3, 43, 6.2] };
     const m = { station: 'blank', role: 'blank', piece: 'blank-drawer' };
     const B = (geom, id, o) => { const p = own(sc.add(node, geom, { id: `blank.${id}`, free: true, ...o }), m); blank.parts.push(p); return p; };
-    blank.main = B(G.front, 'front');
-    B(G.holder, 'holder', { tone: 'pri' });
-    B(G.knob, 'knob', { pos: [DW / 2, FRONT, 5], R: S.frameZ([0, 1, 0]), tone: 'pri' });
-    for (const k of ['floor', 'wallL', 'wallR', 'wallB']) B(G[k], k);
-    blank.hit = sc.hit(node, [-0.5, -TL, -0.5], [DW + 0.5, FRONT + 3.2, DH + 0.5], { kind: 'blank', main: blank.main, at: [DW / 2, FRONT, DH / 2] });
+    for (const k of ['postL', 'postR', 'barT', 'barB']) B(G[k], k, { pos: [0, -FY + 4, 0], tone: 'pri' });
+    blank.main = B(GLASS.clear, 'glass', { pos: [0, -FY + 4, 0] });
+    blank.hit = sc.hit(node, [-0.5, -FY + 4, 0], [FT + 0.5, 4, FZ], { kind: 'blank', main: blank.main, at: [FT, -FY / 2 + 4, FZ / 2] });
   }
 
   // ---- the book on its stand
   function buildBook() {
-    const node = sc.node(root, { pos: [X_BOOK, 8, 0] });
-    book = { parts: [], node, x: X_BOOK, y: 8 };
+    const node = sc.node(ISLE.book.node, { pos: [0, 8, 0] });
+    book = { parts: [], node, x: 0, y: 8 };
     const m = { station: 'book', role: 'book', piece: 'book-and-stand' };
     const B = (nd, geom, id, o, extra = {}) => reg(book.parts, own(sc.add(nd, geom, { id: `book.${id}`, ...o }), { ...m, ...extra, cab: -1, drawer: null, folder: null, file: -1 }));
     B(node, S.box(0, 0, 0, 60, 44, 2.4, { r: 2, b: 0.6 }), 'base');
@@ -496,12 +625,12 @@ function mount({ HL, S, host, data, on = {} }) {
   // top as a recipe card, and while it writes a page of the book lies in its slot and a card on its ledge
   const LEDGE = [HC.CW + 5.5, 30, 31.4];
   function buildHelper() {
-    const node = sc.node(root, { pos: [X_HELP, 0, 0] });
+    const node = sc.node(ISLE.helper.node, { pos: [0, 0, 0] });
     helper = { parts: [], fronts: [], node, recipe: null, mark: -2 };
     const G2 = frameGeoms(HC), m = { station: 'helper', role: 'helper', piece: 'helper-cabinet' };
     const H = (geom, id, o, extra = {}) => reg(helper.parts, own(sc.add(node, geom, { id: `helper.${id}`, ...o }), { ...m, ...extra, cab: -1, drawer: null, folder: null, file: -1 }));
     helper.main = H(G2.body, 'body'); H(G2.top, 'top'); H(G2.plinth, 'plinth'); H(G2.skidA, 'skidA'); H(G2.skidB, 'skidB');
-    for (let r = 0; r < HC.rows; r++) for (let c = 0; c < HC.cols; c++) helper.fronts.push(H(G.frontLite, `d${r}${c}`, { pos: [HC.cellX(c), HC.bd, HC.cellZ(r)] }));
+    for (let r = 0; r < HC.rows; r++) for (let c = 0; c < HC.cols; c++) helper.fronts.push(H(G.hFront, `d${r}${c}`, { pos: [HC.cellX(c), HC.bd, HC.cellZ(r)] }));
     const slot = S.box(3, 8, HC.TZ, 27, 26, SLOT_Z, { r: 1, b: 0.3 });
     S.mark(slot, '+z', [[6.5, 15], [23.5, 15], [23.5, 19], [6.5, 19]], { closed: true });
     H(slot, 'slot');
@@ -530,7 +659,7 @@ function mount({ HL, S, host, data, on = {} }) {
 
   // ---- the tray where the lesson cards land, and the cards: each carries the mark of the exercise it was written for
   function buildTray() {
-    const node = sc.node(root, { pos: [X_TRAY, Y_TRAY, 0] });
+    const node = sc.node(ISLE.tray.node, { pos: [0, 0, 0] });
     trayS = { parts: [], node, lessons: null, turn: 0 };
     const m = { station: 'tray', role: 'tray', piece: 'lesson-tray' };
     const T = (geom, id, o) => reg(trayS.parts, own(sc.add(node, geom, { id: `tray.${id}`, ...o }), { ...m, cab: -1, drawer: null, folder: null, file: -1 }));
@@ -539,7 +668,7 @@ function mount({ HL, S, host, data, on = {} }) {
     T(S.box(0, 1.2, 1.2, 1.2, 30, 7.4, { r: 0.4, b: 0.2 }), 'left');
     T(S.box(48.8, 1.2, 1.2, 50, 30, 7.4, { r: 0.4, b: 0.2 }), 'right');
     T(S.box(1.2, 28.8, 1.2, 48.8, 30, 3.6, { r: 0.4, b: 0.2 }), 'lip');
-    trayS.stack = sc.node(root, { pos: [X_TRAY + 25, Y_TRAY + 15, 0] });
+    trayS.stack = sc.node(ISLE.tray.node, { pos: [25, 15, 0] });
     trayS.count = 0;
     cards = [];
     for (let k = 0; k <= CARD_MAX; k++) {
@@ -565,7 +694,8 @@ function mount({ HL, S, host, data, on = {} }) {
     const c = trayS.coming, now = clock(), top = stackAt(Math.min(CARD_MAX, trayS.count));
     c.part.geom = cardGeom(markOf());
     c.part.show = true;
-    c.node.set('x', X_HELP + LEDGE[0] - (X_TRAY + 25)); c.node.set('y', LEDGE[1] - (Y_TRAY + 15)); c.node.set('z', LEDGE[2]);
+    const hw = worldPos(helper.node), sw = worldPos(trayS.stack);
+    c.node.set('x', hw[0] + LEDGE[0] - sw[0]); c.node.set('y', hw[1] + LEDGE[1] - sw[1]); c.node.set('z', hw[2] + LEDGE[2] - sw[2]);
     c.node.go('x', 0, now, { dur: 900 }); c.node.go('y', 0, now, { dur: 900 }); c.node.go('z', top, now, { dur: 900 });
     const turn = (trayS.turn += 1);
     cue(950, () => { if (trayS && trayS.turn === turn) { c.part.show = false; sc.wake(); } });
@@ -575,7 +705,7 @@ function mount({ HL, S, host, data, on = {} }) {
   const RAIL0 = 6, RAILW = 68;
   function buildExam() {
     if (exam) { for (const p of exam.parts) sc.remove(p); sc.hits = sc.hits.filter((h) => h.node !== exam.node && h.node.parent !== exam.node && !exam.nodes.includes(h.node)); sc.nodes = sc.nodes.filter((n) => n !== exam.node && !exam.nodes.includes(n)); }
-    const node = sc.node(root, { pos: [L.xExam, EXAM_Y, 0] });
+    const node = sc.node(ISLE.exam.node, { pos: [0, 0, 0] });
     exam = { parts: [], nodes: [], node, beads: [] };
     const m = { station: 'exam', role: 'exam', piece: 'exam-desk', cab: -1, drawer: null, folder: null, file: -1 };
     const E = (nd, geom, id, o, extra = {}) => reg(exam.parts, own(sc.add(nd, geom, { id: `exam.${id}`, ...o }), { ...m, ...extra }));
@@ -621,20 +751,6 @@ function mount({ HL, S, host, data, on = {} }) {
     if (exT.side !== side || exT.toned === undefined) { exT.side = side; exT.toned = true; tonesNow(); }
   }
 
-  // ---- the blueprint and the tiny model it builds from scratch
-  function buildScratch() {
-    const node = sc.node(root, { pos: [X_BP, 0, 0] });
-    scratch = { node, size: -1, parts: [], frame: null, drawers: [], bp: [] };
-    const m = { station: 'scratch', role: 'scratch', piece: 'blueprint', cab: -1, drawer: null, folder: null, file: -1 };
-    const sheet = S.box(0, 62, 0, 62, 104, 0.7, { r: 1, b: 0.25 });
-    for (let i = 1; i < 6; i++) S.mark(sheet, '+z', [[i * 10.3, 64], [i * 10.3, 102]]);
-    for (let i = 1; i < 4; i++) S.mark(sheet, '+z', [[2, 62 + i * 10.5], [60, 62 + i * 10.5]]);
-    S.mark(sheet, '+z', [[14, 70], [48, 70], [48, 96], [14, 96]], { closed: true, tone: 'mid' });
-    scratch.sheet = reg(scratch.bp, own(sc.add(node, sheet, { id: 'blueprint.sheet' }), m));
-    reg(scratch.bp, own(sc.add(node, S.cyl(0, 0, 3.2, 0, 42, { n: 16, b: 0.4 }), { id: 'blueprint.roll', pos: [-6, 62, 3.2], R: S.frameZ([0, 1, 0]) }), m));
-    scratch.hit = sc.hit(node, [-9.5, 62, 0], [62, 104, 6.4], { kind: 'scratch', main: scratch.sheet, at: [30, 83, 1] });
-  }
-
   // ---- camera framing: one view for each stage of the Lab, and one for a layer that is looked into
   const boxPts = (x0, y0, z0, x1, y1, z1, dx = 0, dy = 0, dz = 0) => [x0, x1].flatMap((x) => [y0, y1].flatMap((y) => [z0, z1].map((z) => [x + dx, y + dy, z + dz])));
   const GLIDE = 2600, EL0 = 30;
@@ -642,22 +758,30 @@ function mount({ HL, S, host, data, on = {} }) {
   // and a higher look down into an open drawer. A turn left near one glides onto it.
   // Three set views a turn is pulled onto (the steps' three-quarter view from either side and true isometric); anywhere
   // else the room stays where it is left. DOWN is the look into an open drawer, glided to, never snapped to.
-  const ISO = 35.26, VIEWS = [{ az: 30, el: 30 }, { az: -30, el: 30 }, { az: 45, el: ISO }], DOWN = { az: 30, el: 48 };
+  const ISO = 35.26, VIEWS = [{ az: 30, el: 30 }, { az: -30, el: 30 }, { az: 45, el: ISO }], DOWN = { az: 12, el: 18 };
   let AZ0 = 30, stageName = 'room';
   const STAGES = {
-    room: { box: () => [X_BP - 12, Y_BACK - 8, 0, L.xEnd + 4, Math.max(L.matY1, 112) + 6, Math.max(TZ + 12, 80)], margin: 0.92 },
-    materials: { az: 30, el: 30, box: () => [X_BOOK - 4, -4, 0, X_MODEL + CW + 4, Y_TRAY + 34, TZ + 6] },
-    lessons: { az: 30, el: 30, box: () => [X_BOOK + 20, -4, 0, X_TRAY + 58, Y_TRAY + 34, SLOT_Z + 14] },
-    train: { az: 45, el: ISO, box: () => [X_TRAY - 6, Y_TRAY - 8, 0, L.xModelEnd + 6, BD + 26, TZ + 14] },
-    exam: { az: 30, el: 30, box: () => [L.xModelEnd - CW - 8, -4, 0, L.xExam + EXAM_W + 6, 60, TZ + 10] },
-    result: { az: 45, el: ISO, box: () => [X_MODEL - 8, -4, 0, L.xExam + EXAM_W + 6, BD + 26, TZ + 14] }
+    room: { isles: ['book', 'helper', 'tray', 'model', 'spare', 'exam'], margin: 0.94 },
+    materials: { az: 30, el: 30, isles: ['book', 'helper', 'model'] },
+    lessons: { az: 30, el: 30, isles: ['book', 'helper', 'tray'] },
+    train: { az: 45, el: ISO, isles: ['tray', 'model'] },
+    exam: { az: 30, el: 30, isles: ['model', 'exam'] },
+    result: { az: 45, el: ISO, isles: ['model', 'exam', 'spare'] }
   };
+  // The quick buttons fly to one island; the room stays as it is.
+  const VISIT = { book: ['book'], helper: ['helper'], tray: ['tray'], model: ['model'], exam: ['exam'], blank: ['spare'], room: ['book', 'helper', 'tray', 'model', 'spare', 'exam'] };
+  function visit(name) {
+    if (!VISIT[name] || !sc) return false;
+    if (st.cab >= 0) leaveModel();
+    const now = clock();
+    sc.look({ az: sc.cam.az.t * 180 / PI, el: Math.max(24, sc.cam.el.t * 180 / PI) }, now, { dur: 1600 });
+    frameTo(boxPts(...boxOfIsles(VISIT[name])), 1600, name === 'room' ? 0.98 : name === 'model' ? 0.86 : 0.7, 5.4, null, false);
+    return true;
+  }
   function levelPts() {
-    const cab = cabs[st.cab], cx = mroot.cur.x + cab.node.tgt.x, cy = cab.node.tgt.y;
-    const d = st.drawer, dx = cx + d.node.tgt.x, dz = d.node.tgt.z, yf = BD + cy + OUT;
-    if (!st.folder) return boxPts(dx - 3, yf - 38, dz - 2, dx + DW + 3, yf + FRONT + 4, dz + DH + 14);
-    const f = st.folder, yc = yf + (f.y0 + f.y1) / 2, top = f.kind === 'expert' ? 12 + 14 + f.top + 2 + 10.4 : 14 + 13.4 + SPINE + 10.4 + 6;
-    return boxPts(dx + 1, yc - 11, dz + 1, dx + DW - 1, yc + 11, dz + top + 4).concat(boxPts(dx, yf, dz, dx + DW, yf + FRONT + 3, dz + DH));
+    const cab = cabs[st.cab], m = ISLE.model.node.tgt || ISLE.model.node.cur, d = st.drawer;
+    const fx = m.x + mroot.cur.x + d.node.tgt.x + FT / 2, fy = m.y + mroot.cur.y + cab.node.tgt.y + Y0 + 10 + FY / 2, fz = m.z + FZ0 + FZ + 8;
+    return boxPts(fx - FY / 2 - 2, fy - 3, fz - 2, fx + FY / 2 + 2, fy + 3, fz + FZ + 3);
   }
   // The page says how much of the stage its floating cards cover (data.inset, in pixels); the view is framed in what is left.
   function frameTo(pts, dur, margin, max, inset, whole) {
@@ -676,7 +800,7 @@ function mount({ HL, S, host, data, on = {} }) {
   // if it is wider than that, and centred there.
   function keepRoomIn(ins, now, dur, margin, pts) {
     if (!sc.projectTo || !(ins.l || ins.r)) return;
-    const room = boxPts(X_BP - 24, Y_BACK - 14, -1.4, L.xEnd + 18, Math.max(L.matY1, 112) + 14, Math.max(TZ + 12, 80)), W = sc.w, left = ins.l + 16, right = W - ins.r - 16, free = right - left;
+    const room = boxPts(...boxOfIsles(STAGES.room.isles)), W = sc.w, left = ins.l + 16, right = W - ins.r - 16, free = right - left;
     const span = () => { const xs = room.map((p) => sc.projectTo(p)[0]); return [Math.min(...xs), Math.max(...xs)]; };
     const [a, b] = span();
     if (b - a > free && free > 0 && !keepRoomIn.again) {
@@ -702,13 +826,14 @@ function mount({ HL, S, host, data, on = {} }) {
   }
   function view(snap) {
     const s = STAGES[stageName];
+    driftIsles(clock(), snap);
     sc.look({ az: s.az ?? AZ0, el: s.el ?? EL0 }, clock(), snap ? true : { dur: GLIDE });
-    frameTo(boxPts(...s.box()), snap ? 1 : GLIDE, s.margin || 0.82, 5.4, null, true);
+    frameTo(boxPts(...boxOfIsles(s.isles)), snap ? 1 : GLIDE, s.margin || 0.84, 5.4, null, false);
   }
   const glideLevel = () => {
     if (!st.drawer) { view(); return; }
     sc.look({ az: DOWN.az, el: DOWN.el }, clock(), { dur: 1900 });
-    frameTo(levelPts(), 1900, 0.78, 14, data.insetLevel);
+    frameTo(levelPts(), 1900, 0.86, 14, data.insetLevel);
   };
 
   // ---- tones: what dims, what is bright, where a dragged item can go
@@ -765,20 +890,19 @@ function mount({ HL, S, host, data, on = {} }) {
   const tensorOf = (d, f, fl) => `blk.${layerOf(d) - 1}.${fl.tensor}${f.kind === 'expert' ? '_exps' : ''}.weight`;
   const readOf = (data_) => {
     switch (data_.kind) {
-      case 'cabinet': { const a = data_.i * PER + 1, b = Math.min(list.length, (data_.i + 1) * PER); return `Layers ${a} to ${b} · a cabinet is only a group of layers, so the room fits`; }
-      case 'drawer': return `Layer ${layerOf(data_.d)} of ${list.length} · one transformer block · attention ${fmt(M.A)} numbers, feed-forward ${fmt(M.F)}${M.E ? ` in ${M.E} experts` : ''}`;
-      case 'folder': return data_.f.kind === 'attention' ? `Attention · looks back at the earlier words · ${fmt(M.A)} numbers` : data_.f.kind === 'ffn' ? `Feed-forward · where most of what it knows is kept · ${fmt(M.Fe)} numbers` : `Expert ${data_.f.e + 1} of ${M.E} · ${fmt(M.Fe)} numbers`;
-      case 'file': return `${tensorOf(data_.d, data_.f, data_.file.data)} · ${data_.file.data.rows.toLocaleString('en-US')} × ${data_.file.data.cols.toLocaleString('en-US')} · ${fmt(data_.file.data.params)} numbers`;
-      case 'words': return `Index box · token_embd.weight, the token embedding table · ${fmt(M.emb)} numbers`;
-      case 'guess': return 'Out-tray · the output head, which turns the last layer into a guess at the next word';
-      case 'blank': return 'A blank drawer · new layers that learn instead of an adapter';
+      case 'cabinet': { const a = data_.i * PER + 1, b = Math.min(list.length, (data_.i + 1) * PER); return `Layers ${a} to ${b} · a bench only holds ${PER} frames, so the room fits`; }
+      case 'drawer': return `Layer ${layerOf(data_.d)} of ${list.length} · one frame of glass · look-back panes ${fmt(M.A)} numbers, thinking panes ${fmt(M.F)}${M.E ? ` in ${M.E} experts` : ''}`;
+      case 'folder': return data_.f.kind === 'attention' ? `Look-back panes (attention) · weigh the earlier words · ${fmt(M.A)} numbers` : data_.f.kind === 'ffn' ? `Thinking panes (feed-forward) · where most of what it knows is kept · ${fmt(M.Fe)} numbers` : `Expert ${data_.f.e + 1} of ${M.E} · ${fmt(M.Fe)} numbers`;
+      case 'file': return `${tensorOf(data_.d, data_.f, data_.file.data)} · a pane of ${data_.file.data.rows.toLocaleString('en-US')} × ${data_.file.data.cols.toLocaleString('en-US')} tiles · each tile is one number, tinted one way above zero and the other below`;
+      case 'words': return `Lamp · token_embd.weight turns each word into light · ${fmt(M.emb)} numbers`;
+      case 'guess': return 'Screen of words · the output head: where the light lands is the next word';
+      case 'blank': return 'A spare frame · new layers that learn instead of film on the glass';
       case 'book': return 'Your book or notes';
       case 'helper': return `Helper model${data.helper && data.helper.model ? ` · ${data.helper.model}` : ''} · it writes the lesson cards`;
       case 'tray': case 'cards': return `Lesson cards · ${data.lessons || 0} written`;
       case 'exam': case 'stack': case 'handle': return `Exam desk · ${exT.side ? 'after' : 'before'} training`;
       case 'bead': { const t = tests()[data_.i]; return t ? `${t.name} · ${t.before}% before, ${t.after}% after` : ''; }
       case 'desk': return `Working space · ${(D.ctx || 0).toLocaleString('en-US')} tokens read at once`;
-      case 'scratch': return 'Blueprint · building a model from nothing is not possible yet';
     }
     return '';
   };
@@ -810,15 +934,8 @@ function mount({ HL, S, host, data, on = {} }) {
 
   // ---- a layer opens when it is clicked: its drawer slides out, and a folder shows its matrices
   function folderState(f, open, now) {
-    const lift = f.kind === 'expert' ? 12 + 14 : 14, n = f.files.length;
-    f.node.go('z', open ? lift : 0, now, { dur: 1100 });
-    f.files.forEach((fl, j) => {
-      const spread = (j - (n - 1) / 2), rise = f.kind === 'expert' ? (f.top - FLOOR + 1.6) : 13.4;
-      fl.node.go('z', (f.kind === 'expert' ? FLOOR + 0.2 : SPINE) + (open ? rise : 0), now, { delay: open ? 380 : 0, dur: 1100 });
-      fl.node.go('tilt', open ? -spread * 0.23 : 0, now, { delay: open ? 620 : 0, dur: 1100 });
-      fl.node.go('x', DW / 2 + (open ? spread * 1.6 : 0), now, { delay: open ? 620 : 0, dur: 1100 });
-      fl.hit.on = open;
-    });
+    f.node.go('x', open ? 3.2 : 0, now, { dur: 900 });
+    f.files.forEach((fl, j) => fl.node.go('x', open ? 0.8 + j * 0.25 : 0, now, { delay: open ? 300 : 0, dur: 900 }));
   }
   function setFolder(f) {
     const now = clock();
@@ -850,13 +967,13 @@ function mount({ HL, S, host, data, on = {} }) {
   const worldPos = (nd) => { const M0 = nd.mat(); return [M0.t[0], M0.t[1], M0.t[2]]; };
   function toRoot(nd) { const M0 = nd.mat(); nd.parent = root; nd.set('x', M0.t[0]); nd.set('y', M0.t[1]); nd.set('z', M0.t[2]); }
   let dragging = null;
-  const whatOf = (h) => ({ book: 'book', cards: 'cards', cabinet: 'model', drawer: 'model', words: 'model', guess: 'model', handle: 'handle' }[h.data.kind]);
+  const whatOf = (h) => ({ book: 'book', cards: 'cards', cabinet: 'model', drawer: 'model', words: 'model', guess: 'model', handle: 'handle', isle: 'isle' }[h.data.kind]);
   const overTarget = (p) => {
     const kinds = dragging.targets.flatMap((t) => TARGETS[t] || []);
     const h = kinds.length ? sc.pick(p[0], p[1], (x) => kinds.includes(x.data.kind)) : null;
     return h ? dragging.targets.find((t) => TARGETS[t].includes(h.data.kind)) || null : null;
   };
-  const tellDrag = () => emit('drag', dragging && dragging.what !== 'handle' ? { what: dragging.what, targets: dragging.targets, over: dragging.over } : null);
+  const tellDrag = () => emit('drag', dragging && dragging.what !== 'handle' && dragging.what !== 'isle' ? { what: dragging.what, targets: dragging.targets, over: dragging.over } : null);
   function syncDrags() {
     if (!sc) return;
     const model = accepts('model').length > 0;
@@ -866,12 +983,16 @@ function mount({ HL, S, host, data, on = {} }) {
     for (const d of list) if (d.hit) d.hit.drag = model && !st.drawer;
     if (words) words.hit.drag = model;
     if (tray) tray.hit.drag = model;
+    for (const h of sc.hits) if (ISLE_OF[h.data.kind] && !(h.data.kind === 'drawer' && st.drawer)) h.drag = true;
   }
   const drag = {
     start(h, p) {
       hovered = null;
-      const what = whatOf(h);
-      dragging = { what, targets: what === 'handle' ? [] : accepts(what), over: null, p };
+      let what = whatOf(h), isle = h.data.name;
+      if (what !== 'handle' && what !== 'isle' && !accepts(what).length && ISLE_OF[h.data.kind]) { isle = ISLE_OF[h.data.kind]; what = 'isle'; }
+      if (!what && ISLE_OF[h.data.kind]) { isle = ISLE_OF[h.data.kind]; what = 'isle'; }
+      dragging = { what, targets: what === 'handle' || what === 'isle' ? [] : accepts(what), over: null, p };
+      if (what === 'isle') { const I = ISLE[isle], g = sc.ground(p[0], p[1], I.node.cur.z); dragging.isle = isle; dragging.from = [I.node.cur.x - g[0], I.node.cur.y - g[1]]; tellDrag(); return; }
       if (what === 'handle') { exam.handle.dragging = true; exT.drag = true; }
       else if (what === 'model') { const g = sc.ground(p[0], p[1], 0); dragging.from = [mroot.cur.x - g[0], mroot.cur.y - g[1]]; }
       else {
@@ -885,9 +1006,10 @@ function mount({ HL, S, host, data, on = {} }) {
     move(h, p) {
       if (!dragging) return;
       dragging.p = p;
+      if (dragging.what === 'isle') { const I = ISLE[dragging.isle], g = sc.ground(p[0], p[1], I.node.cur.z); I.node.set('x', g[0] + dragging.from[0]); I.node.set('y', g[1] + dragging.from[1]); sc.wake(); return; }
       if (dragging.what === 'handle') {
-        const w = sc.rayPlane(p[0], p[1], 'z', 26.4 + 2);
-        exT.sp.t = Math.min(1, Math.max(0, (w[0] - L.xExam - 10) / (EXAM_W - 20)));
+        const w = sc.rayPlane(p[0], p[1], 'z', worldPos(exam.node)[2] + 26.4 + 2);
+        exT.sp.t = Math.min(1, Math.max(0, (w[0] - worldPos(exam.node)[0] - 10) / (EXAM_W - 20)));
         sc.wake();
         return;
       }
@@ -901,6 +1023,13 @@ function mount({ HL, S, host, data, on = {} }) {
       const was = dragging, now = clock();
       if (!was) return;
       dragging = null;
+      if (was.what === 'isle') {
+        const I = ISLE[was.isle], base = I.target || I.home;
+        MOVED[was.isle] = [I.node.cur.x - base[0], I.node.cur.y - base[1]];
+        emit('change', { isles: { ...MOVED } });
+        sc.wake();
+        return;
+      }
       if (was.what === 'handle') {
         exam.handle.dragging = false; exT.drag = false;
         const to = exT.sp.t > 0.5 ? 1 : 0;
@@ -910,7 +1039,7 @@ function mount({ HL, S, host, data, on = {} }) {
         return;
       }
       const over = cancel ? null : was.over;
-      if (was.what === 'model') { mroot.go('x', X_MODEL, now, { dur: 1100 }); mroot.go('y', 0, now, { dur: 1100 }); }
+      if (was.what === 'model') { mroot.go('x', 0, now, { dur: 1100 }); mroot.go('y', 0, now, { dur: 1100 }); }
       else if (was.what === 'book') {
         const nd = was.node, M0 = book.lean.mat(), t = Math.cos(book.lean.cur.tilt), s_ = Math.sin(book.lean.cur.tilt), dy = nd.cur.y - M0.t[1], dz = nd.cur.z - M0.t[2];
         nd.parent = book.lean; nd.set('tilt', 0);
@@ -918,16 +1047,21 @@ function mount({ HL, S, host, data, on = {} }) {
         for (const k of ['x', 'y', 'z']) nd.go(k, 0, now, { dur: 1000 });
       } else if (was.what === 'cards') {
         const nd = was.node;
-        nd.go('x', X_TRAY + 25, now, { dur: 1000 }); nd.go('y', Y_TRAY + 15, now, { dur: 1000 }); nd.go('z', 0, now, { dur: 1000 });
+        const home = wpt('tray', [25, 15, 0]);
+        nd.go('x', home[0], now, { dur: 1000 }); nd.go('y', home[1], now, { dur: 1000 }); nd.go('z', home[2], now, { dur: 1000 });
+        cue(1050, () => { if (dragging && dragging.node === nd) return; nd.parent = ISLE.tray.node; nd.set('x', 25); nd.set('y', 15); nd.set('z', 0); sc.wake(); });
       }
       emit('drag', null);
       if (over) emit('drop', { what: was.what, on: over });
+      if (over === 'model') shine();
       tonesNow();
     }
   };
 
   // ---- picking: a click selects a thing, and the page opens its panel beside it; a layer and a folder also open
-  const ACTS = ['handle', 'stack'];
+  const ACTS = ['handle', 'stack', 'isle'];
+  // The island each thing stands on: pressing on a thing that cannot be carried right now moves its island instead.
+  const ISLE_OF = { book: 'book', helper: 'helper', tray: 'tray', cards: 'tray', cabinet: 'model', drawer: 'model', words: 'model', guess: 'model', desk: 'model', exam: 'exam', stack: 'exam', bead: 'exam', blank: 'spare' };
   function choose(d_, hit) {
     const k = d_.kind;
     if (k === 'drawer') {
@@ -945,7 +1079,7 @@ function mount({ HL, S, host, data, on = {} }) {
   }
   function back() {
     const level = !!st.drawer;
-    if (st.sel && st.sel.data.kind === 'file') st.sel = st.folder.hit;
+    if (st.sel && st.sel.data.kind === 'file') st.sel = st.folder ? st.folder.hit : st.drawer.hit;
     else if (st.folder) { setFolder(null); st.sel = st.drawer.hit; }
     else if (st.drawer) { setDrawer(null); setCab(-1); st.sel = null; }
     else if (st.sel) st.sel = null;
@@ -958,7 +1092,8 @@ function mount({ HL, S, host, data, on = {} }) {
   }
   const filter = (h) => {
     const k = h.data.kind;
-    if (k === 'file') return st.folder === h.data.f && h.on;
+    if (k === 'file') return st.drawer === h.data.d && h.on;
+    if (k === 'drawer' && st.drawer === h.data.d) return false;
     if (k === 'folder') return st.drawer === h.data.d;
     if (k === 'cards') return trayS.count > 0;
     return true;
@@ -973,7 +1108,7 @@ function mount({ HL, S, host, data, on = {} }) {
     if (!h) { back(); return; }
     const k = h.data.kind;
     if (k === 'stack') { exT.sp.t = h.data.side; emit('change', { exam: h.data.side ? 'after' : 'before' }); sc.wake(); return; }
-    if (k === 'handle') return;
+    if (k === 'handle' || k === 'isle') return;
     choose(h.data, h);
   }
   /** The page selects a thing itself (the one a stage is about): 'book', 'helper', 'tray', 'cabinet', 'exam'; nothing clears it. */
@@ -989,23 +1124,23 @@ function mount({ HL, S, host, data, on = {} }) {
     if (!sc) return [];
     const out = [], A = (id, p, show = true) => { const s = sc.project(p); out.push({ id, x: s[0], y: s[1], on: show && s[0] > -40 && s[0] < sc.w + 40 && s[1] > -20 && s[1] < sc.h + 20 }); };
     const mx = mroot.cur.x, my = mroot.cur.y, level = !!st.drawer;
-    A('book', [X_BOOK + 30, 30, 34], !level);
-    A('helper', [X_HELP + 14, 10, SLOT_Z + 8], !level);
-    A('tray', [X_TRAY + 25, Y_TRAY + 15, 13], !level);
-    A('recipe', [X_HELP + 41, 32, HC.TZ + 18], !level && helper.mark >= 0);
-    A('model', [mx + (L.xModelEnd - X_MODEL) / 2, my + BD / 2, TZ + 22], !level);
-    A('layer', [mx + MD.cellX(COLS - 1) + DW / 2, my + BD + FRONT + 1, MD.cellZ(0) + DH / 2], !level);
-    A('words', [mx + 25, my + 22, TZ + 10], !level);
-    A('guess', [mx + (cabs.length - 1) * PITCH + 26, my + 23, TZ + 8], !level);
-    A('mat', [(X_MODEL + L.xModelEnd) / 2, L.matY1 - 6, 1], !level);
-    A('exam', [L.xExam + EXAM_W / 2, EXAM_Y + 22, 46], !level);
-    A('blank', [L.xBlank + 18, Y_BLANK + 30, 50], !level);
-    A('scratch', [X_BP + 30, 86, 4], !level);
+    const M_ = (p) => wpt('model', [mx + p[0], my + p[1], p[2]]), lb = lastBench();
+    A('book', wpt('book', [30, 30, 34]), !level);
+    A('helper', wpt('helper', [14, 10, SLOT_Z + 8]), !level);
+    A('tray', wpt('tray', [25, 15, 13]), !level);
+    A('recipe', wpt('helper', [41, 32, HC.TZ + 18]), !level && helper.mark >= 0);
+    A('model', M_([CW / 2, benchY(L.n - 1), TZ + 8]), !level);
+    A('layer', M_([slotX(0, PER - 1) + FT, Y0 + FY, FZ0 + FZ + 2]), !level);
+    A('words', M_([LAMP_X - 10, BEAM_Y, BEAM_Z + 12]), !level);
+    A('guess', M_([screenX(), benchY(lb) + BEAM_Y, TZ + 14]), !level);
+    A('mat', wpt('model', [(L.mat[0] + L.mat[2]) / 2, L.mat[3] - 6, 1]), !level);
+    A('exam', wpt('exam', [EXAM_W / 2, EXAM_Y + 22, 46]), !level);
+    A('blank', wpt('spare', [18, 30, FZ + 10]), !level);
     if (level && st.drawer.folders) {
-      const d = st.drawer, w = worldPos(d.node);
-      for (const f of d.folders) if (f.kind !== 'expert' || f.e === 0) A(f.kind === 'attention' ? 'attention' : 'ffn', [w[0] + (f.kind === 'attention' ? 3 : DW - 3), w[1] + (f.y0 + f.y1) / 2, w[2] + f.node.cur.z + SPINE + 16]);
-      if (notes.A + notes.F > 0 && d.ftags && d.ftags.length) A('notes', [w[0] + DW / 2, w[1] + d.folders[0].y0 - 1, w[2] + d.folders[0].node.cur.z + SPINE + 8]);
-      A('drawer', [w[0] + DW / 2, w[1] + FRONT + 1, w[2] + 2]);
+      const d = st.drawer, Mx = d.node.mat(), at = (y, z) => { const R = Mx.R, x = FT; return [R[0] * x + R[1] * y + R[2] * z + Mx.t[0], R[3] * x + R[4] * y + R[5] * z + Mx.t[1], R[6] * x + R[7] * y + R[8] * z + Mx.t[2]]; };
+      for (const f of d.folders) if (f.kind !== 'expert' || f.e === 0) A(f.kind === 'attention' ? 'attention' : 'ffn', at((f.y0 + f.y1) / 2, f.z1 + 1.6));
+      if (notes.A + notes.F > 0 && d.ftags && d.ftags.length) A('notes', at(WIN.y1 - 3, WIN.z0 - 1));
+      A('drawer', at(FY / 2, -2));
     }
     // The screen box of what is pointed at and of what is selected, for the page to put a panel beside it.
     const boxOf = (id, hits) => {
@@ -1054,51 +1189,56 @@ function mount({ HL, S, host, data, on = {} }) {
     showCards();
     setHelper();
     if (came) cardComes();
-    const share = data.notes ? Math.min(1, Math.max(0, data.notes.attention ?? 0.5)) : null, next = share === null ? { A: 0, F: 0 } : { A: share, F: 1 - share };
-    if (next.A !== notes.A || next.F !== notes.F) { notes = next; refreshNotes(); }
+    const share = data.notes ? Math.min(1, Math.max(0, data.notes.attention ?? 0.5)) : null, next = share === null ? { A: 0, F: 0 } : { A: share, F: 1 - share, reached: data.notes.reached || null, rank: data.notes.rank || null };
+    if (next.A !== notes.A || next.F !== notes.F || String(next.reached) !== String(notes.reached) || next.rank !== notes.rank) { notes = next; refreshNotes(); }
     syncDrags(); tonesNow(); sc.wake();
   };
   function build() {
     M = shapeOf(D);
+    LAYOUT = paneLayout();
+    GLASS = { full: glassOf(LAYOUT, true), lite: glassOf(LAYOUT, false), clear: S.box(FT * 0.42, 2, 2, FT * 0.58, FY - 2, FZ - 2, { b: 0.03 }), back: S.box(FT * 0.05, 2, 2, FT * 0.22, FY - 2, FZ - 2, { b: 0.03 }) };
+    beam = { parts: [] }; pulse = null;
     const [w, h] = size();
-    const roomW = X_MODEL + (Math.max(1, Math.ceil(D.blocks / PER)) - 1) * PITCH + CW + 74 + EXAM_W - X_BP;
+    const roomW = X_MODEL + (Math.max(1, Math.ceil(D.blocks / PER)) - 1) * PITCH + CW + 106 + EXAM_W - X_BP;
     cardGeoms.clear();
     // The room turns only far enough to see the sides of the cabinets, tilts between a low and a high look, and its
     // target stays inside the room; each limit is come to softly.
-    sc = S.scene(host, { w, h, az: 20, el: EL0, scale: 1.2, limits: { az: [-52, 58], el: [16, 60], zoom: [0.6, 4.5], pan: Math.max(140, roomW * 0.5) }, snap: VIEWS, snapWithin: 7, snapPan: 40, label: `${D.model} and the Training Lab drawn as one room` });
+    sc = S.scene(host, { w, h, az: 20, el: EL0, scale: 1.2, limits: { az: [-52, 58], el: [16, 60], zoom: [0.35, 4.5], pan: Math.max(1200, roomW * 2) }, snap: VIEWS, snapWithin: 7, snapPan: 40, label: `${D.model} and the Training Lab drawn as one room: the model is a bench of tinted glass frames` });
     hookFrame();
     root = sc.node(null);
-    mroot = sc.node(root, { pos: [X_MODEL, 0, 0] });
     list = Array.from({ length: D.blocks }, (_, i) => ({ id: `d${serial++}`, added: false, cab: null }));
     added = 0; preview = null; st = { sel: null, cab: -1, drawer: null, folder: null, file: -1 };
     notes = { A: 0, F: 0 }; exT = { side: 0, sp: null, last: -1 }; dragging = null; floorKey = '';
-    cabs = [];
+    cabs = []; mat = null;
+    for (const k of Object.keys(ISLE)) delete ISLE[k];
+    layout();
+    buildIsles();
+    mroot = sc.node(ISLE.model.node, { pos: [0, 0, 0] });
     layout();
     const n = cabinetCount();
     for (let i = 0; i < n; i++) buildCabinet(i);
     layout();
-    buildFloor();
     placeDrawers(false);
-    buildEnds(); buildShelf(); buildBook(); buildHelper(); buildTray(); buildExam(); buildScratch();
-    shelf.node.set('x', L.xBlank); exam.node.set('x', L.xExam);
+    buildEnds(); buildShelf(); buildBook(); buildHelper(); buildTray(); buildExam();
     stage(data.stage || stageName, true);
     sc.render(clock());
     input = S.input(host, sc, { filter, hover, click, drag, glide: 1500, home: () => glideLevel(), key: (e) => { if (e.key !== 'Escape') return; e.stopPropagation(); if (!back()) host.blur(); } });
     applyData();
     emit('read', restRead());
+    cue(1200, shineLoop);
   }
   function teardown() {
     cues.length = 0;
     input = null; dragging = null;
     sc.destroy();
     sc = null;
-    cabs = []; list = []; shelf = blank = words = tray = floor = mat = book = helper = trayS = exam = scratch = null; cards = [];
+    cabs = []; list = []; shelf = blank = words = tray = floor = mat = book = helper = trayS = exam = scratch = pulse = null; cards = []; beam = { parts: [] };
   }
   const same = (a, b) => ['model', 'params', 'blocks', 'width', 'ffn', 'heads', 'kv', 'ctx', 'experts', 'used', 'vocab'].every((k) => a[k] === b[k]);
 
   D = data;
   let examData = data.exam;
-  const ro = new ResizeObserver(() => { if (!sc) return; const [w, h] = size(); if (w !== sc.w || h !== sc.h) { sc.resize(w, h); if (st.drawer) frameTo(levelPts(), 1, 0.78, 14, data.insetLevel); else view(true); } });
+  const ro = new ResizeObserver(() => { if (!sc) return; const [w, h] = size(); if (w !== sc.w || h !== sc.h) { sc.resize(w, h); if (st.drawer) frameTo(levelPts(), 1, 0.86, 14, data.insetLevel); else view(true); } });
   ro.observe(host.parentElement || host);
   build();
 
@@ -1134,6 +1274,9 @@ function mount({ HL, S, host, data, on = {} }) {
       return out;
     },
     state: () => ({ st, stage: stageName, selected: st.sel ? st.sel.data.kind : null, notes: { ...notes }, cards: trayS.count, helper: helper.fronts[0].show, recipe: helper.mark, exam: exT.side, dragging: dragging ? { what: dragging.what, over: dragging.over } : null }),
-    flip(side) { exT.sp.t = side === undefined ? (exT.sp.t > 0.5 ? 0 : 1) : side ? 1 : 0; sc.wake(); }
+    flip(side) { exT.sp.t = side === undefined ? (exT.sp.t > 0.5 ? 0 : 1) : side ? 1 : 0; sc.wake(); },
+    shine: () => shine(),
+    visit: (name) => visit(name),
+    links: () => links()
   };
 }

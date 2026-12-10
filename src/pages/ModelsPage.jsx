@@ -286,7 +286,7 @@ export const MemoryManager = ({ only = null }) => {
 
 // Training Lab (Stage 7C): the drawing is the whole page. One room, drawn in 3D with the solidline kit
 // (public/figures/solid.js) by the scene in public/training/lab.js, reads left to right in one row: the book, the helper
-// model that reads it, the lesson cards, the model as cabinets, the exam desk. Pointing at a thing opens a small Genie
+// model that reads it, the lesson cards, the model as a bench of tinted glass frames, the exam desk. Pointing at a thing opens a small Genie
 // beside it saying what it is; a click keeps that Genie there and opens it out into the thing's own form and its raw
 // details. The person carries each thing to where it is used and the server does the work for real: the helper writes
 // the lessons, the computer trains, the exam asks the model as it was and as it became. The five steps are the Lab
@@ -299,28 +299,25 @@ const LAB_STAGES = [
     { id: 'result', label: 'Result', icon: 'FiAward', hint: 'keep it, try it in a chat, or throw it away' }
 ];
 const LAB_LABELS = {
-    book: 'Your book', helper: 'Helper model', recipe: 'Exercise', tray: 'Lesson cards', model: 'The model', layer: 'One layer', words: 'Index box', guess: 'Out-tray',
-    mat: 'Working space', exam: 'Exam desk', blank: 'Add a layer', scratch: 'From scratch · not yet', attention: 'Attention', ffn: 'Feed-forward', notes: 'Note sheet', drawer: 'This layer'
+    book: 'Your book', helper: 'Helper model', recipe: 'Exercise', tray: 'Lesson cards', model: 'The model', layer: 'One layer', words: 'Lamp', guess: 'Screen of words',
+    mat: 'Working space', exam: 'Exam desk', blank: 'Add a layer', attention: 'Look-back panes', ffn: 'Thinking panes', notes: 'Film', drawer: 'This layer'
 };
 const LAB_SHOWN = {
-    materials: ['book', 'helper', 'recipe', 'tray', 'model', 'scratch'], lessons: ['book', 'helper', 'recipe', 'tray'], train: ['tray', 'model', 'layer', 'words', 'guess', 'mat', 'blank'],
+    materials: ['book', 'helper', 'recipe', 'tray', 'model'], lessons: ['book', 'helper', 'recipe', 'tray'], train: ['tray', 'model', 'layer', 'words', 'guess', 'mat', 'blank'],
     exam: ['model', 'exam', 'guess'], result: ['model', 'exam', 'tray'], level: ['attention', 'ffn', 'notes', 'drawer']
 };
 // The thing a step is about: its Genie is open when the step is.
 const LAB_FIRST = { lessons: 'tray', train: 'cabinet', exam: 'exam', result: 'cabinet' };
-// A thing the Lab would do that is not built, said where it would be.
-const LabNotYet = ({ text }) => (
-    <Container layout="flex" align="start" gap="xs" padding="none" width="100%" wrap={false}>
-        <Badge size="xxs" color="warning">Not yet</Badge>
-        <Container padding="none" flexFill minWidth="0"><Typography size="xxs" color="muted">{text}</Typography></Container>
-    </Container>
-);
+// The quick buttons along the top: each flies the camera to one island; the islands stay where the step put them.
+const LAB_VISITS = [['room', 'Everything', 'FiMaximize'], ['book', 'Book', 'FiBookOpen'], ['helper', 'Helper', 'FiCpu'], ['tray', 'Lessons', 'FiCopy'], ['model', 'Model', 'FiLayers'], ['exam', 'Exam', 'FiCheckSquare'], ['blank', 'Spare frame', 'FiPlusSquare']];
+const LAB_LINKS = ['book-helper', 'helper-tray', 'tray-model', 'model-exam', 'spare-model'];
 const LAB_DROPS = { 'cards:model': 'Drop to train on these lessons', 'model:exam': 'Drop to sit the exam, before and after' };
 const LAB_MATRICES = {
     query: 'Turns each word into a question: what am I looking for?', key: 'Gives each earlier word a label the questions are matched against.',
     value: 'What an earlier word hands over when it is picked.', out: 'Mixes what the heads gathered back into the word.',
     gate: 'Decides how much of each feature gets through.', up: 'Spreads the word over many features, where facts are looked up.', down: 'Folds the features back into the word.'
 };
+const LAB_PANES = { query: 'Query', key: 'Key', value: 'Value', out: 'Out', gate: 'Gate', up: 'Up', down: 'Down' };
 const LAB_BOOKS = '.pdf,.docx,.txt,.md,.markdown,application/pdf,application/vnd.openxmlformats-officedocument.wordprocessingml.document,text/plain,text/markdown';
 const LAB_EMPTY = { model: '', params: 494032768, blocks: 24, width: 896, ffn: 4864, heads: 14, kv: 2, ctx: 32768 };
 const LAB_STYLE = `
@@ -341,6 +338,17 @@ const LAB_STYLE = `
 [data-lab="drop"]{font-size:12px;line-height:1.2;padding:5px 9px;border-radius:999px;color:var(--background-color);background:var(--primary-color)}
 [data-lab="drop"][data-over]{background:var(--success-color)}
 [data-lab-hint]{pointer-events:none}
+[data-lab="links"]{position:fixed;inset:0;z-index:0;pointer-events:none;width:100%;height:100%;overflow:visible}
+[data-lab="links"] path{fill:none;stroke-width:1.6;stroke-linecap:round;stroke-linejoin:round}
+[data-lab="links"] [data-state="wait"],[data-lab="links"] [data-state="off"]{stroke:var(--text-muted);opacity:.45;stroke-dasharray:3 5}
+[data-lab="links"] [data-state="off"]{opacity:.25}
+[data-lab="links"] [data-state="next"]{stroke:var(--primary-color);stroke-dasharray:6 6;animation:lab-flow 1.4s linear infinite}
+[data-lab="links"] [data-state="run"]{stroke:var(--primary-color);stroke-width:2.2;stroke-dasharray:7 5;animation:lab-flow .8s linear infinite}
+[data-lab="links"] [data-state="done"]{stroke:var(--success-color)}
+[data-lab="links"] [data-state="err"]{stroke:var(--error-color)}
+@keyframes lab-flow{to{stroke-dashoffset:-12}}
+@media (prefers-reduced-motion:reduce){[data-lab="links"] [data-state="run"],[data-lab="links"] [data-state="next"]{animation:none}}
+[data-lab="visit"]{position:fixed;top:12px;left:50%;transform:translateX(-50%);z-index:3;max-width:calc(100vw - 140px)}
 @media (max-width:760px){[data-lab="label"]{font-size:10px;padding:2px 5px}}`;
 // Why a downloaded model cannot be trained on a computer, in a few words for its line in the list.
 const LAB_CANNOT = { card: 'graphics card too small', memory: 'not enough memory', place: 'not enough disk space', terms: 'needs your Hugging Face key', kind: 'not a chat model', origin: 'its original was not found', other: 'see why below' };
@@ -361,26 +369,25 @@ const labAdapter = (shape, settings) => {
 // What a thing in the room is, in plain words, with the model's own names and numbers.
 const labSay = (p, { adapter, lab, book, helper, tests, exercise, side }) => {
     switch (p.kind) {
-        case 'cabinet': return { title: p.model || 'The model', simplified: true, lines: [p.model ? `The model to train. This cabinet holds layers ${p.layers[0]} to ${p.layers[1]} of ${p.of}.` : 'The model to train. None is chosen yet: this is only an example.', 'A cabinet is a group of layers, so the room fits on the screen. It is nothing in the model.'] };
+        case 'cabinet': return { title: p.model || 'The model', simplified: true, lines: [p.model ? `The model to train, as frames of tinted glass. This bench holds layers ${p.layers[0]} to ${p.layers[1]} of ${p.of}.` : 'The model to train. None is chosen yet: this is only an example.', 'Your words become light at the lamp, shine through every frame in order, and land on the screen as the next word. Training re-tints the glass until the light lands right.', 'A bench only holds eighteen frames, so the room fits. It is nothing in the model.'] };
         case 'drawer': return {
             title: `Layer ${p.layer} of ${p.of}`,
-            lines: [`One layer, a transformer block. Words pass through all ${p.of} in order.`, `Attention holds ${labCount(p.attention)} numbers, feed-forward ${labCount(p.feedForward)}${p.experts ? ` in ${p.experts} experts` : ''}.`,
-                adapter && `Training clipped a note sheet of ${labCount(adapter.layer)} numbers onto it. Its own ${labCount(p.attention + p.feedForward)} stayed as they were.`]
+            lines: [`One layer: a frame of glass panes the light passes through, one of ${p.of} in order.`, `Its look-back panes hold ${labCount(p.attention)} numbers, its thinking panes ${labCount(p.feedForward)}${p.experts ? ` in ${p.experts} experts` : ''}. Every tile is one number, tinted by whether it is above or below zero and by how large it is.`,
+                adapter && `Training laid film of ${labCount(adapter.layer)} numbers on its glass. Its own ${labCount(p.attention + p.feedForward)} stayed as they were.`]
         };
         case 'folder': return p.part === 'attention'
-            ? { title: `Attention · layer ${p.layer}`, lines: ['Looks back at the earlier words and picks the ones that matter.', `${p.heads} heads, ${labCount(p.params)} numbers.`, adapter && (adapter.attention ? `Its note sheet: ${labCount(adapter.attention)} numbers that learned.` : 'This training put no note sheet here.')] }
-            : { title: `Feed-forward · layer ${p.layer}${p.expert !== undefined ? ` · expert ${p.expert + 1}` : ''}`, lines: ['Where most of what the model knows is kept.', `${labCount(p.params)} numbers.`, adapter && (adapter.feedForward ? `Its note sheet: ${labCount(adapter.feedForward)} numbers that learned.` : 'This training put no note sheet here: it reached attention only.')] };
-        case 'file': return { title: p.tensor, lines: [`A weight matrix as it is named in the model file. ${labShape(p.rows, p.cols)}, ${labCount(p.params)} numbers.`, LAB_MATRICES[p.name], adapter && (adapter.reached.includes(p.name) ? `Note sheet: two thin matrices, ${labShape(adapter.r, p.cols)} and ${labShape(p.rows, adapter.r)}. Only they learned.` : 'No note sheet: this training left it alone.')] };
-        case 'words': return { title: 'Index box', lines: [`${p.tensor}: the token embedding table.`, `${p.vocab ? `Each of ${p.vocab.toLocaleString()} word pieces` : 'Each word piece'} has ${p.width.toLocaleString()} numbers. Words go in here.`] };
-        case 'guess': return { title: 'Out-tray', lines: [`The output head (${p.tensor}). It turns the last layer into a guess at the next word.`, 'In some models it is the same table as the index box.'] };
+            ? { title: `Look-back panes · layer ${p.layer}`, lines: ['Attention. Four panes that look back over the words so far and decide which of them matter for the next word: query asks what each word is looking for, key labels every earlier word, value is what a picked word hands over, and out mixes what was gathered back in.', `${p.heads} heads look at once. ${labCount(p.params)} numbers. Point at a pane for what it does.`, adapter && (adapter.attention ? `Film on them: ${labCount(adapter.attention)} numbers that learned.` : 'This training laid no film here.')] }
+            : { title: `Thinking panes · layer ${p.layer}${p.expert !== undefined ? ` · expert ${p.expert + 1}` : ''}`, lines: ['Feed-forward. Three large panes where most of what the model knows is kept: gate decides what gets through, up spreads each word over thousands of features where facts are looked up, and down folds them back into the word.', `${labCount(p.params)} numbers. Point at a pane for what it does.`, adapter && (adapter.feedForward ? `Film on them: ${labCount(adapter.feedForward)} numbers that learned.` : 'This training laid no film here: it reached the look-back panes only.')] };
+        case 'file': return { title: `${LAB_PANES[p.name] || p.name} pane · ${p.tensor}`, simplified: true, lines: [LAB_MATRICES[p.name], `A weight matrix of ${labShape(p.rows, p.cols)} numbers, ${labCount(p.params)} in all. Every tile is one number: tinted toward the primary colour when it is above zero and the secondary colour when below, stronger the larger it is, clear near zero. Drawn to its real shape, with far fewer tiles.`, adapter && (adapter.reached.includes(p.name) ? `Film: two thin strips, ${labShape(adapter.r, p.cols)} across the top and ${labShape(p.rows, adapter.r)} down the side. Only they learned; the glass under them is untouched.` : 'No film: this training left it alone.')] };
+        case 'words': return { title: 'Lamp', lines: [`${p.tensor}: the token embedding table. It turns each word into light.`, `${p.vocab ? `Each of ${p.vocab.toLocaleString()} word pieces` : 'Each word piece'} has ${p.width.toLocaleString()} numbers.`] };
+        case 'guess': return { title: 'Screen of words', lines: [`The output head (${p.tensor}). Where the light lands is the model's next word.`, 'In some models it is the same table as the lamp.'] };
         case 'desk': return { title: 'Working space', simplified: true, lines: [`${p.ctx.toLocaleString()} tokens read at once: the context.`, 'Each line is a doubling.'] };
         case 'book': return { title: 'Your book', lines: [book.chars ? `${book.name || 'A file'}: ${book.chars.toLocaleString()} characters, read in ${book.passages} ${book.passages === 1 ? 'passage' : 'passages'}.` : 'A book or notes you give as a file. The helper reads it to write lessons.'] };
         case 'helper': return { title: 'Helper model', simplified: true, lines: [helper ? `${helper} writes every lesson card${exercise ? `, following the exercise "${exercise.name}"` : ''}.` : 'An open model of yours that writes every lesson card. None is chosen yet.'] };
         case 'tray': return { title: 'Lesson cards', simplified: true, lines: [lab?.lessons.length ? `${lab.teach} to learn from, ${lab.held} kept for the exam.` : 'None written yet. Each card is one question and its answer, written by the helper.', 'A card in the stack stands for several. Its mark is its exercise.'] };
         case 'exam': return { title: 'Exam desk', lines: [tests.length ? `Showing ${side} training. Drag the handle to compare.` : 'The same questions, before and after training.'] };
         case 'bead': return p.test ? { title: p.test.name, lines: [`${p.test.before}% before, ${p.test.after}% after.`, p.test.about] } : { title: 'Exam desk', lines: [] };
-        case 'blank': return { title: 'A blank drawer', lines: ['New layers that learn instead of an adapter. Click to choose how many.'] };
-        case 'scratch': return { title: 'Blueprint', soon: 'A model from nothing has to learn the language itself before any subject: that takes far more text than a book and weeks on many graphics cards. Teach one of your models your book instead.', lines: [] };
+        case 'blank': return { title: 'A spare frame', lines: ['New layers of glass that learn, instead of film on the old glass. The model grows by every frame added. Click to choose how many.'] };
         default: return { title: '', lines: [] };
     }
 };
@@ -477,11 +484,85 @@ const labPlace = (box, width, height) => {
     return [Math.round(x < vw / 2 ? x : x + width), Math.round(y - 8 < vh / 2 ? y - 8 : y + height + 8)];
 };
 
+// Any open model, not only those already on the computer: Ollama's library and Hugging Face are searched, and one that is
+// not on the computer is downloaded there first. Once it is, it joins the list above with whether it can be trained.
+const LabFind = ({ computer, where, onDone }) => {
+    const [words, setWords] = useState('');
+    const [found, setFound] = useState(null);
+    const [busy, setBusy] = useState(false);
+    const [started, setStarted] = useState({});
+    const search = async () => {
+        if (!words.trim() || !computer) return;
+        setBusy(true);
+        try {
+            const answer = await modelService.getDeviceCatalogue(computer, { q: words.trim(), size: 8 });
+            setFound((answer.models || []).filter((one) => !one.cloudOnly).slice(0, 8));
+        } catch (error) {
+            setFound({ problem: describeError(error, 'The search could not be done just now.') });
+        } finally { setBusy(false); }
+    };
+    const get = async (model) => {
+        setStarted((now) => ({ ...now, [model.tag]: 'starting' }));
+        try {
+            let name = model.tag;
+            if (model.source === 'huggingface') {
+                const files = await modelService.hubFiles(model.tag.replace(/^hf\.co\//, ''), computer);
+                const fits = (files.quants || []).filter((one) => one.fit?.fits !== false);
+                const best = fits.find((one) => /q4_k_m/i.test(one.quant)) || fits[fits.length - 1];
+                if (!best) throw new Error(`No download size of ${model.name} fits ${where}.`);
+                name = best.name;
+            }
+            await modelService.startDownload(name, computer);
+            setStarted((now) => ({ ...now, [model.tag]: 'downloading' }));
+        } catch (error) {
+            setStarted((now) => ({ ...now, [model.tag]: describeError(error, error.message || 'The download could not be started.') }));
+        }
+    };
+    const list = Array.isArray(found) ? found : [];
+    return (
+        <Container layout="flex-column" gap="xs" padding="none" width="100%">
+            <Container layout="flex" align="end" gap="xs" padding="none" width="100%" wrap={false}>
+                <Container padding="none" flexFill minWidth="0">
+                    <Input size="sm" label="Find any open model" placeholder="Llama, Qwen, Gemma, a maker or a name" value={words} width="100%"
+                        onChange={(value) => setWords(value?.target ? value.target.value : value)} onKeyDown={(event) => { if (event.key === 'Enter') search(); }} />
+                </Container>
+                <Button size="sm" disabled={busy || !words.trim()} onClick={search}><Icon name="FiSearch" size="xs" />{busy ? 'Searching' : 'Search'}</Button>
+            </Container>
+            {found?.problem && <Typography size="xxs" color="error">{found.problem}</Typography>}
+            {Array.isArray(found) && list.length === 0 && <Typography size="xxs" color="muted">Nothing found by those words. Try a family name such as qwen or llama.</Typography>}
+            {list.map((model) => {
+                const state = started[model.tag];
+                const action = model.installed ? <Badge size="xxs" color="success">On {where}</Badge>
+                    : state === 'downloading' ? <Badge size="xxs" color="primary">Downloading</Badge>
+                        : !model.fit?.fits ? <Badge size="xxs" color="warning">Too large for {where}</Badge>
+                            : model.fitsDisk === false ? <Badge size="xxs" color="warning">Not enough disk</Badge>
+                                : <Button size="xxs" disabled={state === 'starting'} onClick={() => get(model)}><Icon name="FiDownload" size="xs" />Download</Button>;
+                return (
+                    <Container key={model.tag} layout="flex" align="center" justify="between" gap="xs" padding="none" width="100%" wrap={false}>
+                        <Container layout="flex-column" padding="none" minWidth="0" flexFill>
+                            <Typography size="xs" weight="semibold" truncate>{model.name}</Typography>
+                            <Typography size="xxs" color="muted" truncate>{[model.parameters ? `${model.parameters}B` : null, model.sizeMb ? `${(model.sizeMb / 1024).toFixed(1)} GB` : null, model.source === 'huggingface' ? 'Hugging Face' : 'Ollama'].filter(Boolean).join(' · ')}</Typography>
+                            {state && !['starting', 'downloading'].includes(state) && <Typography size="xxs" color="error">{state}</Typography>}
+                        </Container>
+                        {action}
+                    </Container>
+                );
+            })}
+            {Object.values(started).includes('downloading') && (
+                <Container layout="flex" align="center" justify="between" gap="xs" padding="none" width="100%">
+                    <Typography size="xxs" color="muted">It joins the list above once it is downloaded, with whether it can be trained here.</Typography>
+                    <Button size="xxs" flat onClick={onDone}><Icon name="FiRefreshCw" size="xs" />Read the list again</Button>
+                </Container>
+            )}
+        </Container>
+    );
+};
 // The room, its labels, and the two Genies: one beside the thing pointed at or chosen, and one more for a thing pointed
 // at while another is chosen. Labels are the page's own text, put where the scene says each thing is.
 const LabScene = ({ data, stage, level, first, labels, drops, panel, hint, calls, figure }) => {
     const host = useRef(null);
     const marks = useRef(null);
+    const links = useRef(null);
     const drop = useRef(null);
     const panelAt = useRef(null);
     const hintAt = useRef(null);
@@ -497,6 +578,13 @@ const LabScene = ({ data, stage, level, first, labels, drops, panel, hint, calls
             const one = at[node.dataset.id], on = Boolean(one?.on) && shown.includes(node.dataset.id) && !now.dragging;
             node.toggleAttribute('data-off', !on);
             if (on) node.style.transform = `translate(${Math.round(one.x)}px, ${Math.round(one.y)}px) translate(-50%, -130%)`;
+        }
+        for (const one of figure.current?.links?.() || []) {
+            const g = links.current?.querySelector(`[data-link="${one.id}"]`), p = one.pts;
+            if (!g || p.length < 2) continue;
+            g.firstChild.setAttribute('d', `M${p.map((q) => q.join(' ')).join('L')}`);
+            g.toggleAttribute('display', false);
+            if (now.level) g.setAttribute('display', 'none');
         }
         const target = now.dragging && (now.dragging.over || now.dragging.targets[0]), to = at[{ helper: 'helper', model: 'model', exam: 'exam' }[target]];
         if (drop.current) {
@@ -565,10 +653,16 @@ const LabScene = ({ data, stage, level, first, labels, drops, panel, hint, calls
     const wide = 'min(360px, calc(100vw - 24px))';
     return (
         <>
+            <svg data-lab="links" ref={links} aria-hidden="true">
+                {LAB_LINKS.map((id) => <g key={id} data-link={id}><path data-state={data.linkStates?.[id] || 'wait'} /></g>)}
+            </svg>
             <div data-lab="stage">{failed ? <Typography size="xs" color="muted">The drawing could not be loaded.</Typography> : <div ref={host} />}</div>
             <div data-lab="labels" ref={marks} aria-hidden="true">
                 {Object.entries(labels).map(([id, text]) => <span key={id} data-lab="label" data-id={id} data-off="" data-state={data.labelStates?.[id] || undefined}>{text}</span>)}
             </div>
+            <Container data-lab="visit" layout="flex" align="center" gap="xxs" padding="none" wrap>
+                {LAB_VISITS.map(([id, label, icon]) => <Button key={id} size="xs" title={`Go to ${label.toLowerCase()}`} onClick={() => figure.current?.visit(id)}><Icon name={icon} size="xs" />{label}</Button>)}
+            </Container>
             <div data-lab="float">
                 <span ref={drop} data-lab="drop" data-off="" {...(dragging?.over ? { 'data-over': '' } : {})} role="status">{into ? drops[`${dragging.what}:${into}`] || '' : ''}</span>
                 <span ref={panelAt} data-lab="at" />
@@ -603,7 +697,7 @@ const LAB_PREVIEW_STEPS = [
 const LAB_PREVIEW_EXERCISES = [{ id: 'book', name: 'Know this book', teaches: 'facts' }, { id: 'direct', name: 'Answer first', teaches: 'habits' }, { id: 'voice', name: 'Your voice', teaches: 'habits' }];
 const labPreviewData = (step) => ({
     ...LAB_EMPTY, model: 'qwen2.5:0.5b', exercises: LAB_PREVIEW_EXERCISES, exercise: 'book', helper: { model: 'gemma3:12b' }, book: true,
-    writing: Boolean(step.writing), marks: step.marks, lessons: step.lessons, states: { scratch: 'wait', blank: 'wait', ...step.states },
+    writing: Boolean(step.writing), marks: step.marks, lessons: step.lessons, states: { blank: 'wait', ...step.states },
     notes: step.trained ? { attention: 0.3 } : null,
     exam: { tests: step.trained ? [{ name: 'The book', before: 2, after: 9 }, { name: 'What it knew', before: 14, after: 14 }] : [] },
     stage: step.stage, inset: { l: 0, t: 0, r: 0, b: 0 }, insetLevel: { l: 0, t: 0, r: 0, b: 0 }
@@ -666,7 +760,7 @@ export const LabPreview = ({ height = '60svh', playing = true }) => {
     const labels = { ...LAB_LABELS, book: 'Your book', helper: 'Helper model', recipe: 'Know this book', tray: `${LAB_PREVIEW_STEPS[step].lessons} lesson cards`, model: 'qwen2.5:0.5b' };
     return (
         <Container layout="flex-column" gap="sm" padding="none" width="100%" wrap={false}>
-            <div data-lab="preview" style={{ height }} role="img" aria-label="The Training Lab: a book, a helper model that writes lesson cards, the model as cabinets of layers, and an exam desk">
+            <div data-lab="preview" style={{ height }} role="img" aria-label="The Training Lab: a book, a helper model that writes lesson cards, the model as a bench of tinted glass frames, and an exam desk">
                 <div data-lab="room">{failed ? <Typography size="xs" color="muted">The drawing could not be loaded.</Typography> : <div ref={host} />}</div>
                 <div data-lab="marks" ref={marks} aria-hidden="true">
                     {Object.entries(labels).map(([id, text]) => <span key={id} data-lab="label" data-id={id} data-off="" data-state={LAB_PREVIEW_STEPS[step].states[id] || undefined}>{text}</span>)}
@@ -759,7 +853,6 @@ const LabTab = ({ device, onSteps }) => {
     const [whyNot, setWhyNot] = useState(false);
     const [modelsRead, setModelsRead] = useState(0);
     const [grow, setGrow] = useState(0);
-    const [more, setMore] = useState(false);
     const [stage, setStage] = useState('materials');
     const [pick, setPick] = useState(null);
     const [hover, setHover] = useState(null);
@@ -980,22 +1073,37 @@ const LabTab = ({ device, onSteps }) => {
         tray: writing ? 'now' : lessonsHave === 0 ? 'wait' : teach < least ? 'warn' : trainedOk || training ? 'done' : 'now',
         model: job?.status === 'failed' ? 'err' : lab?.result === 'thrown' ? 'warn' : training ? 'now' : trainedOk ? 'done' : !chosen ? 'now' : teach >= least ? 'now' : 'wait',
         exam: lab?.exam.status === 'failed' ? 'err' : lab?.exam.status === 'running' ? 'now' : lab?.exam.status === 'done' ? 'done' : trainedOk ? 'now' : 'wait',
-        scratch: 'wait', blank: 'wait'
+        blank: 'wait'
     };
     const statesKey = JSON.stringify(states);
     const labelStates = { ...states, recipe: kindClash ? 'warn' : !exerciseNow ? 'now' : lessonsHave > 0 ? 'done' : 'now' };
     const labelKey = JSON.stringify(labelStates);
+    // The flow links between islands: done, running now, the next one to do, or waiting (muted).
+    const linkStates = (() => {
+        const run = { 'book-helper': writing, 'helper-tray': writing, 'tray-model': training, 'model-exam': lab?.exam.status === 'running' };
+        const done = { 'book-helper': lessonsHave > 0, 'helper-tray': lessonsHave > 0, 'tray-model': trainedOk, 'model-exam': lab?.exam.status === 'done' };
+        const err = { 'helper-tray': lab?.writing.status === 'failed', 'tray-model': job?.status === 'failed', 'model-exam': lab?.exam.status === 'failed' };
+        const out = {};
+        let next = true;
+        for (const id of Object.keys(run)) {
+            out[id] = err[id] ? 'err' : run[id] ? 'run' : done[id] ? 'done' : next ? 'next' : 'wait';
+            if (!done[id]) next = false;
+        }
+        out['spare-model'] = 'off';
+        return out;
+    })();
+    const linkKey = JSON.stringify(linkStates);
     const data = useMemo(() => ({
         ...shape,
-        states: JSON.parse(statesKey), labelStates: JSON.parse(labelKey),
+        states: JSON.parse(statesKey), labelStates: JSON.parse(labelKey), linkStates: JSON.parse(linkKey),
         exercises, exercise: exerciseNow?.id || null, helper: { model: helperName }, writing, book: hasBook,
         marks: stack ? stack.split(',').map(Number) : [], lessons: lab?.lessons.length || 0,
-        notes: adapter ? { attention: adapter.share } : null,
+        notes: adapter ? { attention: adapter.share, reached: adapter.reached, rank: adapter.r } : null,
         exam: { tests },
         inset: narrow ? { t: 70, b: tall + 40 } : { l: rails.l, t: 30, r: rails.r, b: tall },
         insetLevel: narrow ? { t: 70, b: tall + 40 } : { l: rails.l, t: 60, r: Math.max(400, rails.r) }
     // eslint-disable-next-line react-hooks/exhaustive-deps
-    }), [shape, exercises, exerciseNow?.id, stack, lab?.lessons.length, helperName, writing, hasBook, adapter?.share, tests, narrow, tall, rails, statesKey, labelKey]);
+    }), [shape, exercises, exerciseNow?.id, stack, lab?.lessons.length, helperName, writing, hasBook, adapter?.share, tests, narrow, tall, rails, statesKey, labelKey, linkKey]);
     const context = { adapter, lab, book, shape, chosen, kind: lab?.kind || form.kind, helper: helperName, helperOf, tests, exercise: exerciseNow, side, job };
     const calls = {
         onPick: (value) => { setPick(value); setHover(null); }, onHover: setHover, onDrop, accepts,
@@ -1086,10 +1194,7 @@ const LabTab = ({ device, onSteps }) => {
                         </Container>
                     )}
                     {note('An exercise is the kind of lesson. Following it, the helper writes the lesson cards: the questions and answers the model learns from.')}
-                    <LabNotYet text="The helper's terms are not checked for a ban on training from its answers. Read them yourself." />
                     {lab?.writing.detail && ['failed', 'done'].includes(lab.writing.status) && note(lab.writing.detail, lab.writing.status === 'failed' ? 'error' : 'warning')}
-                    <Button size="xxs" flat onClick={() => setMore((now) => !now)}><Icon name={more ? 'FiChevronDown' : 'FiChevronRight'} size="xs" />{(({ length }) => `${length} more ${length === 1 ? 'exercise is' : 'exercises are'} not built yet`)(exercises.filter((one) => one.soon))}</Button>
-                    {more && exercises.filter((one) => one.soon).map((one) => <Typography key={one.id} as="p" size="xxs" color="muted">{`${one.name}: ${one.soon.replace(/^Not yet: /, '')}`}</Typography>)}
                 </>
             );
             case 'tray': return lab?.lessons.length || writing ? (
@@ -1177,8 +1282,8 @@ const LabTab = ({ device, onSteps }) => {
                             </>
                         );
                     })()}
+                    <LabFind computer={computer} where={pc?.name || 'this computer'} onDone={() => setModelsRead((now) => now + 1)} />
                     <Input size="sm" label="Name of the new model" value={form.name} onChange={set('name')} />
-                    <LabNotYet text="Training on a Mac is not built: there is no Mac here to try it on, so the desktop app trains on Windows and Linux with an NVIDIA card. Training on a rented graphics card is not built: the trained model, several GB, has to come back to your computer. Merging two trained models is in the Train section." />
                 </>
             );
             case 'exam': case 'bead': return lab ? (

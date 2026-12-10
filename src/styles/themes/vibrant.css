@@ -11,27 +11,27 @@
   /* Enhanced Color System - Vibrant Theme */
 
   /* Basic Color System */
-  --primary-color: #556303;
-  --primary-accent-color: #334200;
+  --primary-color: #3D4A00;
+  --primary-accent-color: #2A3300;
 
-  --secondary-color: #BF3100;
-  --secondary-accent-color: #8E2400;
+  --secondary-color: #A62B00;
+  --secondary-accent-color: #7E2000;
 
-  --tertiary-color: #FF4E00;
-  --tertiary-accent-color: #CC3C00;
+  --tertiary-color: #C23A00;
+  --tertiary-accent-color: #9A2E00;
 
-  --neutral-color: #8EA604;
-  --neutral-accent-color: #6A7C02;
+  --neutral-color: #7A5A00;
+  --neutral-accent-color: #5E4500;
 
   /* Semantic Colors */
-  --success-color: #8EA604;
-  --success-accent-color: #6A7C02;
+  --success-color: #00665C;
+  --success-accent-color: #004D45;
 
-  --warning-color: #EC9F05;
-  --warning-accent-color: #C07C00;
+  --warning-color: #8A5200;
+  --warning-accent-color: #6B3F00;
 
-  --error-color: #8F0022;
-  --error-accent-color: color-mix(in srgb, #8F0022 80%, #000000);
+  --error-color: #A3063F;
+  --error-accent-color: color-mix(in srgb, #A3063F 80%, #000000);
 
   /* Surface and Border Colors */
   --background-color: #F5BB00;
@@ -39,24 +39,25 @@
   --surface-accent-color: #FEE870;
 
   /* Border styles */
-  --border-color: #8EA604;
+  --border-color: #7A5A00;
   --border-light: #F0D840;
 
-  --text-color: #BF3100;
+  --text-color: #4A2600;
   --text-contrast-color: #FFF5CC;
 
-  /* Readable colours (4.5:1, WCAG AA), worked out from the colours above */
-  --text-muted: #BF3100;
-  --primary-text-color: #BF3100;
-  --secondary-text-color: #BF3100;
-  --tertiary-text-color: #BF3100;
+  /* Readable colours (4.5:1, WCAG AA), worked out from the colours above. Text, success, warning and error were
+     made darker and set apart on 2026-12-10, since on the yellow they were too faint and the red text read as an error. */
+  --text-muted: #5C5A12;
+  --primary-text-color: #3D4A00;
+  --secondary-text-color: #8E2400;
+  --tertiary-text-color: #8E2400;
   --primary-contrast-color: #FFF5CC;
   --secondary-contrast-color: #FFF5CC;
-  --tertiary-contrast-color: #111111;
-  --success-contrast-color: #111111;
-  --warning-contrast-color: #111111;
+  --tertiary-contrast-color: #FFF5CC;
+  --success-contrast-color: #FFF5CC;
+  --warning-contrast-color: #FFF5CC;
   --error-contrast-color: #FFF5CC;
-  --focus-ring-color: #BF3100;
+  --focus-ring-color: #4A2600;
 
   /* Overlay and Backdrop Colors */
   --backdrop-color: rgba(191, 49, 0, 0.55);

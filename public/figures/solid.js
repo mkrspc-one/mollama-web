@@ -12,7 +12,8 @@
  *   S.prism(plan,z0,z1,o)          any convex plan extruded; o.b, o.bb, o.top = a second plan of equal length (taper)
  *   S.cyl(cx,cy,R,z0,z1,o)         upright cylinder
  *   S.lathe(profile,o)             solid of revolution about z from [[r,z],...], bottom to top, convex; o.n sides
- *   S.mark(geom,'+y',pts,o)        a line lying on a face; pts are [x,z] for +-y, [y,z] for +-x, [x,y] for +-z; o.closed, o.tone 'lo'|'mid'
+ *   S.mark(geom,'+y',pts,o)        a line lying on a face; pts are [x,z] for +-y, [y,z] for +-x, [x,y] for +-z; o.closed, o.tone 'lo'|'mid';
+ *                                  o.tint 'p1'..'p3' | 'n1'..'n3' fills the closed shape with the primary (p) or secondary (n) colour, light to strong
  *   S.clip(geom,N,d)               the part of a convex geom where dot(p,N) >= d
  *   S.bounds(geom)                 {min,max}
  * Scene
@@ -214,7 +215,7 @@ function SolidKit(HL) {
       const q = ax === 0 ? [at, p[0], p[1]] : ax === 1 ? [p[0], at, p[1]] : [p[0], p[1], at];
       xyz.set(q, i * 3);
     });
-    g.marks.push({ f, xyz, closed: !!o.closed, tone: o.tone || 'lo' });
+    g.marks.push({ f, xyz, closed: !!o.closed || !!o.tint, tone: o.tone || 'lo', tint: o.tint || null });
     return g;
   };
   S.bounds = (g) => ({ min: g.min.slice(), max: g.max.slice() });
@@ -298,11 +299,15 @@ function SolidKit(HL) {
 [data-solid]{--hairline-plate:var(--background-color);--hairline-hi:var(--text-color);--hairline-edge:var(--text-muted);--hairline-mid:var(--border-color);--hairline-lo:var(--border-light,var(--border-color));aspect-ratio:var(--solid-aspect,8/5);width:100%;margin:0 auto;color:var(--text-color);touch-action:pan-y;outline:none;cursor:grab}
 [data-solid][data-pick]{cursor:pointer}[data-solid][data-drag]{cursor:grabbing}
 [data-solid]>svg{overflow:hidden}
-[data-solid] .s-dim path{stroke:var(--hl-lo)}[data-solid] .s-dim path.sil{stroke:var(--hl-mid)}
+[data-solid] .s-dim path{stroke:color-mix(in srgb,var(--hl-lo) 55%,var(--hairline-plate))}[data-solid] .s-dim path.sil{stroke:color-mix(in srgb,var(--hl-mid) 50%,var(--hairline-plate))}
 [data-solid] .s-hi path.sil{stroke:var(--hl-hi)}[data-solid] .s-hi path.nf{stroke:var(--hl-edge)}
 [data-solid] .s-pri path.sil{stroke:var(--primary-color)}[data-solid] .s-pri path.nf{stroke:var(--primary-accent-color,var(--primary-color))}
 [data-solid] .s-ok path.sil{stroke:var(--success-color)}[data-solid] .s-warn path.sil{stroke:var(--warning-color)}[data-solid] .s-err path.sil{stroke:var(--error-color)}
 [data-solid] path.mid{stroke:var(--hl-mid)}
+[data-solid] path.tint{stroke:none}
+[data-solid] .t-p1{fill:color-mix(in srgb,var(--primary-color) 16%,transparent)}[data-solid] .t-p2{fill:color-mix(in srgb,var(--primary-color) 34%,transparent)}[data-solid] .t-p3{fill:color-mix(in srgb,var(--primary-color) 58%,transparent)}
+[data-solid] .t-n1{fill:color-mix(in srgb,var(--secondary-color,var(--warning-color)) 16%,transparent)}[data-solid] .t-n2{fill:color-mix(in srgb,var(--secondary-color,var(--warning-color)) 34%,transparent)}[data-solid] .t-n3{fill:color-mix(in srgb,var(--secondary-color,var(--warning-color)) 58%,transparent)}
+[data-solid] .s-dim path.tint{opacity:.35}
 @media (prefers-reduced-motion:reduce){[data-solid] path{transition:none}}
 `;
   function styleOnce(doc) {
@@ -627,7 +632,8 @@ function SolidKit(HL) {
       const R = mul3(M.R, part.R), t0 = app(M.R, part.pos);
       return { R, t: [t0[0] + M.t[0], t0[1] + M.t[1], t0[2] + M.t[2]] };
     };
-    const setD = (part, slot, el, d) => { if (part.d[slot] !== d) { part.d[slot] = d; el.setAttribute('d', d); } };
+    // a line that lost its numbers (a part thousands of pixels off-screen while culling is off) is left undrawn
+    const setD = (part, slot, el, d) => { if (d.includes('NaN')) d = ''; if (part.d[slot] !== d) { part.d[slot] = d; el.setAttribute('d', d); } };
 
     function drawSolid(part, W, c) {
       let geom = part.geom;
@@ -663,6 +669,7 @@ function SolidKit(HL) {
         if (sx < mnx) mnx = sx; if (sx > mxx) mxx = sx; if (sy < mny) mny = sy; if (sy > mxy) mxy = sy;
       }
       part.box = [mnx, mny, mxx, mxy];
+      if (sc.cull !== false && (mxx < -40 || mnx > sc.w + 40 || mxy < -40 || mny > sc.h + 40)) { part.vis = false; return; }
       const hp = hullPts(SX, SY, n);
       const hl_ = hp.length * 2, hull = part.hull && part.hull.length === hl_ ? part.hull : (part.hull = new Float64Array(hl_));
       for (let i = 0; i < hp.length; i++) { hull[i * 2] = SX[hp[i]]; hull[i * 2 + 1] = SY[hp[i]]; }
@@ -688,6 +695,7 @@ function SolidKit(HL) {
       setD(part, 1, part.cr, cd);
       if (geom.marks.length && !part.clip) {
         let m1 = '', m2 = '';
+        const tint = {};
         for (const m of geom.marks) {
           if (!fr[m.f]) continue;
           const xyz = m.xyz;
@@ -697,7 +705,15 @@ function SolidKit(HL) {
             s += (i ? 'L' : 'M') + rd(A[0] * x + A[1] * y + A[2] * z + bx) + ' ' + rd(A[3] * x + A[4] * y + A[5] * z + by);
           }
           if (m.closed) s += 'Z';
-          if (m.tone === 'mid') m2 += s; else m1 += s;
+          if (m.tint) tint[m.tint] = (tint[m.tint] || '') + s;
+          else if (m.tone === 'mid') m2 += s; else m1 += s;
+        }
+        // tints lie on the face under every line of it, each strength one path
+        part.tint = part.tint || {};
+        for (const k of new Set([...Object.keys(tint), ...Object.keys(part.tint)])) {
+          if (!part.tint[k]) { if (!tint[k]) continue; part.tint[k] = { el: mk('path', { class: `tint t-${k}` }, part.g), d: '' }; part.g.insertBefore(part.tint[k].el, part.cr); }
+          const t = part.tint[k], d = tint[k] || '';
+          if (t.d !== d) { t.d = d; t.el.setAttribute('d', d); }
         }
         if (m1 && !part.mk1) part.mk1 = mk('path', { class: 'nf lo' }, part.g);
         if (m2 && !part.mk2) part.mk2 = mk('path', { class: 'nf mid' }, part.g);
@@ -707,6 +723,7 @@ function SolidKit(HL) {
         // a part whose geometry was swapped for one without marks (a drawer front that gains its holder) must not keep the old lines
         if (part.mk1) setD(part, 2, part.mk1, '');
         if (part.mk2) setD(part, 3, part.mk2, '');
+        for (const t of Object.values(part.tint || {})) if (t.d) { t.d = ''; t.el.setAttribute('d', ''); }
       }
       // oriented box for ordering
       const hl = [(geom.max[0] - geom.min[0]) / 2, (geom.max[1] - geom.min[1]) / 2, (geom.max[2] - geom.min[2]) / 2];
