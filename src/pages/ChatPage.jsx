@@ -1906,6 +1906,7 @@ const SpecialistTable = ({ tool, using, onUse, onOff }) => {
         score: one.score ?? null,
         ranking: one.score == null ? null : places.indexOf(one.score) + 1,
         size: one.sizeMb ? Math.round(one.sizeMb / 102.4) / 10 : null,
+        memory: one.memoryGb ? `${one.memoryMeasured ? '' : 'about '}${one.memoryGb}` : null,
         parameters: one.billions || null,
         source: ORIGINS[one.origin] || 'Ollama',
         abilities: [one.tools && 'Tools', one.thinks && 'Thinking', one.vision && 'Vision'].filter(Boolean).join(', ') || null,
@@ -1917,7 +1918,7 @@ const SpecialistTable = ({ tool, using, onUse, onOff }) => {
         <Container layout="flex-column" gap="xs" padding="none" width="100%">
             <Container layout="flex" align="center" gap="xs" padding="none" wrap={false}>
                 <Button size="xxs" variant="outline" disabled={!using} onClick={onOff}>Turn off</Button>
-                <Typography size="xxs" color="muted">Public score: the public benchmark result, where a board lists the model. Mollama score and ranking: Mollama's own test of this job, 0 to 100, and the model's place among those tested; models not tested yet are Unranked.</Typography>
+                <Typography size="xxs" color="muted">Public score: the public benchmark result, where a board lists the model. Mollama score and ranking: Mollama's own test of this job, 0 to 100, and the model's place among those tested; models not tested yet are Unranked. Graphics memory: what it needs on the card to run, as Mollama measured it, or about that much worked out from its size.</Typography>
             </Container>
             {all === null
                 ? <Typography size="xs" color="muted">Loading every model…</Typography>
@@ -1937,6 +1938,7 @@ const SpecialistTable = ({ tool, using, onUse, onOff }) => {
                             score: { label: 'Mollama score', component: Badge, transform: (value) => (value == null ? null : { children: value, size: 'xs', color: scoreColor(value) }) },
                             ranking: { label: 'Mollama ranking', component: Badge, empty: true, transform: (value) => (value == null ? { children: 'Unranked', size: 'xs', color: 'default' } : { children: `#${value} of ${places.length}`, size: 'xs', color: value === 1 ? 'success' : 'primary' }) },
                             size: { label: 'Size (GB)' },
+                            memory: { label: 'Graphics memory (GB)' },
                             parameters: { label: 'Parameters (B)' },
                             source: { label: 'Source' },
                             abilities: { label: 'Abilities' },
