@@ -2133,7 +2133,41 @@ const FilePreview = ({ chatId, file }) => {
     if (view === 'sheet') return <Sheet blob={blob} fileName={file.name} compact height="420px" />;
     if (view === 'video') return <BlobAddress blob={blob}>{(url) => <Video src={url} width="100%" />}</BlobAddress>;
     if (view === 'audio') return <BlobAddress blob={blob}>{(url) => <Audio src={url} />}</BlobAddress>;
-    return <BlobAddress blob={blob}>{(url) => <Image src={url} maxWidth="100%" allowDownload={false} />}</BlobAddress>;
+    return <BlobAddress blob={blob}>{(url) => <Image src={url} maxWidth="100%" maxHeight="60vh" allowDownload={false} />}</BlobAddress>;
+};
+
+// What a function made and put into the reply (an object, a figure, a page) is shown with the reply's files, each in
+// a card of its own that folds, so the reply's own words come last and alone. Marked by the server (`made`), or, in
+// replies kept from before the mark, a page from a skill's template or a model from the chat's own files.
+const MADE_BLOCK = /```component(?:[ \t]+made="([^"\n]*)")?\n([\s\S]*?)```\n*/g;
+export const splitMade = (text) => {
+    const made = [];
+    const rest = String(text || '').replace(MADE_BLOCK, (whole, label, body) => {
+        if (label === undefined && !/<Frame\b[^>]*\btemplate=|<Model3D\b[^>]*\bsrc="\/api\/v1\/chats\//.test(body)) return whole;
+        made.push({ label: label || (/<Model3D\b/.test(body) ? '3D model' : 'Made in this reply'), block: `\`\`\`component\n${body}\`\`\`` });
+        return '';
+    });
+    return { made, rest: rest.trim() };
+};
+const MadeCards = ({ items }) => {
+    const [closed, setClosed] = useState({});
+    if (!items.length) return null;
+    return (
+        <Container layout="flex-column" gap="sm" padding="none" width="100%" wrap={false}>
+            {items.map((item, index) => {
+                const open = !closed[index];
+                return (
+                    <Card key={index} layout="flex-column" gap="xs" padding="sm" width="100%">
+                        <Container layout="flex" align="center" gap="xs" padding="none" width="100%" wrap={false}>
+                            <Button size="xxs" variant="ghost" aria-label={open ? `Hide ${item.label}` : `Show ${item.label}`} onClick={() => setClosed((now) => ({ ...now, [index]: open }))}><Icon name={open ? 'FiChevronDown' : 'FiChevronRight'} size="xs" /></Button>
+                            <Typography size="sm" weight="bold">{item.label}</Typography>
+                        </Container>
+                        {open && <Markdown text={item.block} />}
+                    </Card>
+                );
+            })}
+        </Container>
+    );
 };
 
 const SaveOffers = ({ steps, chatId, shownIn = '' }) => {
@@ -2195,7 +2229,7 @@ const SaveOffers = ({ steps, chatId, shownIn = '' }) => {
                 const lead = group.files[0];
                 const kept = group.files.some((file) => keptOf(file.save) && stateOf(file.save) !== 'gone');
                 // A reply that already shows a model in its text is not shown it again here: its card keeps the downloads.
-                const again = (viewOf(lead.name) === '3d' && /<Model3D\b/.test(String(shownIn))) || (viewOf(lead.name) === 'image' && /<Image\b[^>]*src="\/api\/v1\/chats\//.test(String(shownIn)));
+                const again = /mollama-solidline\/view\.html/.test(String(shownIn)) || (viewOf(lead.name) === '3d' && /<Model3D\b/.test(String(shownIn))) || (viewOf(lead.name) === 'image' && /<Image\b[^>]*src="\/api\/v1\/chats\//.test(String(shownIn)));
                 const open = shown[group.stem] ?? !again;
                 return (
                     <Card key={group.stem} layout="flex-column" gap="xs" padding="sm" width="100%">
@@ -2400,6 +2434,7 @@ const Message = ({ message, chatId, isLast, busy, onRegenerate, onEdit }) => {
     const [editing, setEditing] = useState(false);
     const [draft, setDraft] = useState(message.content);
     const mine = message.role === 'user';
+    const parts = useMemo(() => (mine ? { made: [], rest: message.content } : splitMade(message.content)), [mine, message.content]);
 
     const body = (
         <>
@@ -2409,6 +2444,7 @@ const Message = ({ message, chatId, isLast, busy, onRegenerate, onEdit }) => {
                 </Container>
             )}
             {message.steps?.length > 0 && <Steps steps={message.steps} />}
+            {!mine && <MadeCards items={parts.made} />}
             {message.steps?.some((step) => step.save) && <SaveOffers steps={message.steps} chatId={chatId} shownIn={message.content} />}
             {message.thinking && <Thinking text={message.thinking} />}
             {editing ? (
@@ -2429,7 +2465,7 @@ const Message = ({ message, chatId, isLast, busy, onRegenerate, onEdit }) => {
                         </Button>
                     </Container>
                 </Container>
-            ) : mine ? <PlainText text={message.content} /> : message.content && <UnverifiedAddresses.Provider value={(address) => (message.unverified || []).includes(address)}><ShownOffers.Provider value={{ chatId, byAsset: shownOffersOf(message.steps) }}><Markdown text={message.content} /></ShownOffers.Provider></UnverifiedAddresses.Provider>}
+            ) : mine ? <PlainText text={message.content} /> : message.content && <UnverifiedAddresses.Provider value={(address) => (message.unverified || []).includes(address)}><ShownOffers.Provider value={{ chatId, byAsset: shownOffersOf(message.steps) }}><Markdown text={parts.rest} /></ShownOffers.Provider></UnverifiedAddresses.Provider>}
             {message.error && <Notice icon="FiAlertCircle" tone="error" detail={message.error.detail ? `What the computer said: ${message.error.detail}` : null}>{message.error.message} {message.error.action}</Notice>}
             {message.stopped && <Notice icon="FiSquare">Stopped before it finished.</Notice>}
         </>
@@ -2585,6 +2621,7 @@ const ChatPage = () => {
         }
     }, []);
     const [live, setLive] = useState(null);
+    const liveParts = useMemo(() => splitMade(live?.content), [live?.content]);
     const [heavy, setHeavy] = useState(null);
     const [pop, setPop] = useState(null);
     const [view, setView] = useState('main');
@@ -3584,6 +3621,7 @@ const ChatPage = () => {
                             <Container layout="flex-column" gap="sm" padding="none" width="100%">
                                 {currentModel && <Typography size="xxs" color="muted">{modelLabel}</Typography>}
                                 {live.steps?.length > 0 && <Steps steps={live.steps} live={!live.stopping && Boolean(live.note)} />}
+                                <MadeCards items={liveParts.made} />
                                 {live.steps?.some((step) => step.save) && <SaveOffers steps={live.steps} chatId={chat?.id} shownIn={live.content} />}
                                 {live.draft && !live.stopping && <DraftView text={live.draft} />}
                                 {live.permission && (
@@ -3611,7 +3649,7 @@ const ChatPage = () => {
                                     </Notice>
                                 )}
                                 {live.thinking && <Thinking text={live.thinking} startOpen={!live.stopping} />}
-                                {live.content && <BlockContext.Provider value={LIVE_BLOCKS}><Markdown text={live.content} /></BlockContext.Provider>}
+                                {liveParts.rest && <BlockContext.Provider value={LIVE_BLOCKS}><Markdown text={liveParts.rest} /></BlockContext.Provider>}
                                 {live.content && live.stopping && <Notice icon="FiSquare">Stopped before it finished.</Notice>}
                                 {live.content && live.note && !live.stopping && <Notice busy>{live.note}</Notice>}
                                 {!live.content && <Notice busy>{liveStatus(live)}</Notice>}
