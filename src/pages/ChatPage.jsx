@@ -1266,6 +1266,7 @@ const assetsOf = (node, found = []) => {
     else if (name === 'Image' && remote) add({ name: nameFromAddress(remote, 'picture'), address: remote });
     else if (name === 'Image' && isText(props.content) && /<svg[\s>]/i.test(String(props.content))) add({ name: `${fileSafe(props.alt, 'drawing')}.svg`, text: String(props.content) });
     else if (['Video', 'Audio', 'PdfViewer', 'Slides', 'Sheet'].includes(name) && remote) add({ name: nameFromAddress(remote, name.toLowerCase()), address: remote });
+    else if (name === 'Model3D' && CHAT_ASSET.test(String(props.src || ''))) { /* kept with the chat: its own buttons download and save it */ }
     else if (name === 'Model3D' && remote) add({ name: nameFromAddress(remote, 'model'), address: remote });
     else if (name === 'Model3D' && isText(props.content)) add({ name: `${fileSafe(props.fileName, 'model').replace(/\.(obj|stl)$/i, '')}.${String(props.format || 'obj').toLowerCase() === 'stl' ? 'stl' : 'obj'}`, text: String(props.content) });
     else if (name === 'Editor' && remote) add({ name: nameFromAddress(remote, 'file.txt'), address: remote });
@@ -2208,6 +2209,16 @@ const MadeCards = ({ items }) => {
     );
 };
 
+// A live count of how long files are still kept here, so the person knows when they go.
+const KeptFor = ({ until }) => {
+    const [now, setNow] = useState(Date.now());
+    useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, []);
+    const left = Math.max(0, Math.round((until - now) / 1000));
+    if (left === 0) return 'No longer kept here.';
+    const h = Math.floor(left / 3600), m = Math.floor((left % 3600) / 60), sec = left % 60;
+    return `Kept here for ${h ? `${h} h ` : ''}${h || m ? `${m} min ` : ''}${sec} s more.`;
+};
+
 const SaveOffers = ({ steps, chatId, shownIn = '' }) => {
     const { success, error: notifyError } = useNotification();
     const [states, setStates] = useState({});
@@ -2261,6 +2272,8 @@ const SaveOffers = ({ steps, chatId, shownIn = '' }) => {
     };
     const sending = waiting.some((save) => stateOf(save) === 'sending');
     const folder = (waiting[0] || saved[0] || offers[0]).folder;
+    // When the first of the files kept here goes away, counted down to the second.
+    const until = Math.min(...offers.filter((save) => keptOf(save) && save.until).map((save) => save.until));
     return (
         <Container layout="flex-column" gap="sm" padding="none" width="100%" wrap={false}>
             {groups.map((group) => {
@@ -2291,7 +2304,7 @@ const SaveOffers = ({ steps, chatId, shownIn = '' }) => {
             })}
             {waiting.length > 0 ? (
                 <Container layout="flex" align="center" gap="xs" padding="none" width="100%" wrap>
-                    <Typography size="xxs" color="muted">{`Kept here for two hours. Saving puts ${latest.size === 1 ? 'it' : 'them'} in ${folder}.`}</Typography>
+                    <Typography size="xxs" color="muted">{Number.isFinite(until) ? <><KeptFor until={until} />{` Saving puts ${latest.size === 1 ? 'it' : 'them'} in ${folder}.`}</> : `Kept here for two hours. Saving puts ${latest.size === 1 ? 'it' : 'them'} in ${folder}.`}</Typography>
                     <Container layout="flex" gap="xs" padding="none" justify="end" flexFill wrap>
                         {groups.length > 1 && <Button size="xs" color="primary" variant="solid" disabled={sending} onClick={() => answer('save')}><Icon name="FiHardDrive" size="xs" />Save all to my files</Button>}
                         <Button size="xs" color="primary" variant="ghost" disabled={sending} onClick={() => answer('always')}>Always save in this chat</Button>

@@ -102,3 +102,46 @@
         height: 28px;
     }
 }
+
+/* The section tool: axis and flip buttons with a vertical track whose knob sets where the plane cuts. */
+.model3d-section {
+    position: absolute;
+    top: var(--spacing-sm, 8px);
+    left: var(--spacing-sm, 8px);
+    display: flex;
+    flex-direction: column;
+    align-items: center;
+    gap: var(--spacing-xs, 4px);
+    padding: var(--spacing-xs, 4px);
+    background: var(--surface-color);
+    border: 1px solid var(--border-color);
+    border-radius: var(--border-radius-md, 8px);
+    z-index: 2;
+}
+.model3d-section-buttons {
+    display: flex;
+    gap: 2px;
+}
+.model3d-section-track {
+    position: relative;
+    width: 6px;
+    height: 140px;
+    margin: var(--spacing-xs, 4px) 0;
+    border-radius: 3px;
+    background: var(--border-color);
+    cursor: ns-resize;
+    touch-action: none;
+}
+.model3d-section-knob {
+    position: absolute;
+    left: 50%;
+    width: 16px;
+    height: 16px;
+    margin: 0 0 -8px -8px;
+    border-radius: 50%;
+    background: var(--primary-color);
+}
+.model3d-section-track:focus-visible {
+    outline: 2px solid var(--primary-color);
+    outline-offset: 4px;
+}

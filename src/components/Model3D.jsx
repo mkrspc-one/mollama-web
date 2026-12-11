@@ -1,5 +1,5 @@
 import React, { Suspense, useRef, useState, useEffect, useMemo, useCallback, Component } from 'react';
-import { Canvas, useThree } from '@react-three/fiber';
+import { Canvas, useThree, useFrame } from '@react-three/fiber';
 import { OrbitControls, Environment, Grid, ContactShadows, GizmoHelper } from '@react-three/drei';
 import { useGizmoContext } from '@react-three/drei/core/GizmoHelper';
 import * as THREE from 'three';
@@ -288,7 +288,7 @@ const Scene = ({ url, format, controlsRef, wireframe, showGrid, showShadows, onL
             <CameraFitter target={object} controlsRef={controlsRef} onFitted={handleFitted} />
 
             <group ref={groupRef}>
-                {object && <primitive object={object} />}
+                {object && <primitive object={object} userData={{ ...object.userData, sectionModel: true }} />}
             </group>
 
             {showGrid && bounds && (
@@ -323,6 +323,93 @@ const Scene = ({ url, format, controlsRef, wireframe, showGrid, showShadows, onL
 // ---------------------------------------------------------------------------
 // Error boundary
 // ---------------------------------------------------------------------------
+// A section view: a plane across X, Y or Z cuts the whole model and stays fixed in it, so it can be turned and zoomed.
+// The part beyond the plane is removed, and every solid the plane passes through shows its cut face filled (a stencil
+// cap: back faces count up, front faces count down, and where the count is not zero the plane lies inside material).
+const AXES = { x: new THREE.Vector3(1, 0, 0), y: new THREE.Vector3(0, 1, 0), z: new THREE.Vector3(0, 0, 1) };
+// Whether a mesh is a closed solid: with points joined by position (a model splits them at texture seams), every edge
+// is shared by exactly two triangles. Only a closed solid has material to fill where the plane cuts it.
+const closedMesh = (geometry) => {
+    const position = geometry.getAttribute('position');
+    if (!position || position.count > 600000) return false;
+    const index = geometry.getIndex(), key = new Map(), id = (i) => {
+        const k = `${position.getX(i).toFixed(4)},${position.getY(i).toFixed(4)},${position.getZ(i).toFixed(4)}`;
+        if (!key.has(k)) key.set(k, key.size);
+        return key.get(k);
+    };
+    const count = index ? index.count : position.count, edges = new Map();
+    for (let t = 0; t + 2 < count; t += 3) {
+        const v = [0, 1, 2].map((k) => id(index ? index.getX(t + k) : t + k));
+        for (let k = 0; k < 3; k++) { const a = v[k], b = v[(k + 1) % 3], e = a < b ? a * 4194304 + b : b * 4194304 + a; edges.set(e, (edges.get(e) || 0) + 1); }
+    }
+    for (const n of edges.values()) if (n !== 2) return false;
+    return edges.size > 0;
+};
+const SectionView = ({ axis, at, flip }) => {
+    const { gl, scene, camera } = useThree();
+    const plane = useMemo(() => new THREE.Plane(), []);
+    const parts = useMemo(() => {
+        const group = new THREE.Scene(), copies = [], opened = [];
+        const stencil = (side, op) => new THREE.MeshBasicMaterial({ side, colorWrite: false, depthWrite: false, depthTest: false, stencilWrite: true, stencilFunc: THREE.AlwaysStencilFunc, stencilFail: op, stencilZFail: op, stencilZPass: op });
+        const back = stencil(THREE.BackSide, THREE.IncrementWrapStencilOp), front = stencil(THREE.FrontSide, THREE.DecrementWrapStencilOp);
+        const box = new THREE.Box3();
+        // Only the model's own meshes: the ground, its grid and its shadow are open planes, not solids, and would fill
+        // the section colour where there is no material.
+        const model = [];
+        scene.traverse((child) => { if (child.userData?.sectionModel) model.push(child); });
+        model.forEach((root) => root.traverse((child) => {
+            if (!child.isMesh || !child.geometry) return;
+            box.expandByObject(child);
+            // An open mesh is cut and shown from both sides, with no filled face.
+            if (child.userData.closed === undefined) child.userData.closed = closedMesh(child.geometry);
+            if (!child.userData.closed) {
+                [child.material].flat().filter(Boolean).forEach((material) => { if (material.side !== THREE.DoubleSide) { opened.push([material, material.side]); material.side = THREE.DoubleSide; material.needsUpdate = true; } });
+                return;
+            }
+            for (const material of [back, front]) {
+                const copy = new THREE.Mesh(child.geometry, material);
+                copy.matrixAutoUpdate = false;
+                copies.push([copy, child]);
+                group.add(copy);
+            }
+        }));
+        const radius = box.isEmpty() ? 1 : box.getBoundingSphere(new THREE.Sphere()).radius;
+        const styles = getComputedStyle(document.body), colour = styles.getPropertyValue('--primary-color').trim() || '#888888';
+        const cap = new THREE.Mesh(new THREE.PlaneGeometry(radius * 6, radius * 6), new THREE.MeshBasicMaterial({ color: new THREE.Color(colour), side: THREE.DoubleSide, stencilWrite: true, stencilRef: 0, stencilFunc: THREE.NotEqualStencilFunc, stencilFail: THREE.ReplaceStencilOp, stencilZFail: THREE.ReplaceStencilOp, stencilZPass: THREE.ReplaceStencilOp }));
+        const capScene = new THREE.Scene();
+        capScene.add(cap);
+        return { group, copies, cap, capScene, box, back, front, opened };
+    }, [scene]);
+    useEffect(() => () => {
+        parts.back.dispose(); parts.front.dispose(); parts.cap.geometry.dispose(); parts.cap.material.dispose();
+        parts.opened.forEach(([material, side]) => { material.side = side; material.needsUpdate = true; });
+        gl.clippingPlanes = []; gl.autoClear = true;
+    }, [parts, gl]);
+    useFrame(() => {
+        const { box } = parts, k = axis === 'x' ? 'x' : axis === 'z' ? 'z' : 'y';
+        const value = box.isEmpty() ? 0 : box.min[k] + (box.max[k] - box.min[k]) * at;
+        // Keeps the side below the plane (or above it, flipped): three.js keeps what has n·p + c >= 0.
+        const normal = AXES[k].clone().multiplyScalar(flip ? 1 : -1);
+        plane.set(normal, flip ? -value : value);
+        gl.autoClear = true;
+        gl.clippingPlanes = [plane];
+        gl.render(scene, camera);
+        gl.autoClear = false;
+        gl.clearStencil();
+        for (const [copy, original] of parts.copies) copy.matrix.copy(original.matrixWorld);
+        gl.render(parts.group, camera);
+        gl.clippingPlanes = [];
+        const centre = box.isEmpty() ? new THREE.Vector3() : box.getCenter(new THREE.Vector3());
+        centre[k] = value;
+        parts.cap.position.copy(centre);
+        parts.cap.lookAt(centre.clone().add(AXES[k]));
+        parts.cap.updateMatrixWorld();
+        gl.render(parts.capScene, camera);
+        gl.autoClear = true;
+    }, 1);
+    return null;
+};
+
 class CanvasErrorBoundary extends Component {
     constructor(props) {
         super(props);
@@ -567,6 +654,24 @@ const Model3D = React.forwardRef(({
         controls.update();
     }, []);
     const handleToggleWireframe = () => setWireframe((p) => !p);
+    // The section tool: on or off, the axis it cuts across, where along it (0 to 1 of the model's size), which side goes.
+    const [section, setSection] = useState({ on: false, axis: 'y', at: 0.5, flip: false });
+    const trackRef = useRef(null);
+    // The cut that faces the viewer: across the axis the camera looks along, removing the half nearest it, so its cut
+    // faces look straight out of the screen in whatever view the model is in.
+    const facingCut = () => {
+        const controlsNow = controlsRef.current;
+        if (!controlsNow) return {};
+        const towards = controlsNow.object.position.clone().sub(controlsNow.target);
+        const axis = ['x', 'y', 'z'].reduce((best, k) => (Math.abs(towards[k]) > Math.abs(towards[best]) ? k : best), 'z');
+        return { axis, flip: towards[axis] < 0 };
+    };
+    const sectionDrag = useRef(false);
+    const moveSection = (event) => {
+        if (!sectionDrag.current || !trackRef.current) return;
+        const box = trackRef.current.getBoundingClientRect();
+        setSection((now) => ({ ...now, at: Math.min(1, Math.max(0, 1 - (event.clientY - box.top) / box.height)) }));
+    };
     const handleToggleGrid = () => setGridVisible((p) => !p);
     const handleToggleShadows = () => setShadowsVisible((p) => !p);
 
@@ -652,7 +757,7 @@ const Model3D = React.forwardRef(({
                         key={retryKey}
                         style={bgStyle}
                         flat
-                        gl={{ antialias: true, alpha: true }}
+                        gl={{ antialias: true, alpha: true, stencil: true }}
                         dpr={[1, 2]}
                         camera={{ position: cameraPosition, fov: cameraFov, near: 0.01, far: 10000 }}
                         onCreated={handleCanvasCreated}
@@ -689,6 +794,8 @@ const Model3D = React.forwardRef(({
                             </GizmoHelper>
                         )}
 
+                        {section.on && <SectionView axis={section.axis} at={section.at} flip={section.flip} />}
+
                         {/* Model + Grid + Shadows */}
                         <Suspense fallback={null}>
                             <Scene
@@ -708,6 +815,36 @@ const Model3D = React.forwardRef(({
                     {!isLoaded && !error && (
                         <div className="model3d-loading-overlay">
                             <LoadingFallback />
+                        </div>
+                    )}
+
+                    {/* The section tool: the axis to cut across, which side to remove, and where along it (drag the knob, or
+                        use the arrow keys); the model turns and zooms as usual with the cut in place. */}
+                    {isLoaded && section.on && (
+                        <div className="model3d-section">
+                            <div className="model3d-section-buttons">
+                                {['x', 'y', 'z'].map((axis) => (
+                                    <Button key={axis} size="xs" variant={section.axis === axis ? 'solid' : 'ghost'} color="primary" onClick={() => setSection((now) => ({ ...now, axis, flip: controlsRef.current ? controlsRef.current.object.position.clone().sub(controlsRef.current.target)[axis] < 0 : now.flip }))} title={`Cut across ${axis.toUpperCase()}`}>{axis.toUpperCase()}</Button>
+                                ))}
+                                <Button size="xs" variant="ghost" onClick={() => setSection((now) => ({ ...now, flip: !now.flip }))} title="Remove the other side"><Icon name="FiRepeat" size="xs" /></Button>
+                            </div>
+                            <div
+                                ref={trackRef}
+                                className="model3d-section-track"
+                                role="slider"
+                                tabIndex={0}
+                                aria-label="Where the section plane cuts"
+                                aria-orientation="vertical"
+                                aria-valuemin={0}
+                                aria-valuemax={100}
+                                aria-valuenow={Math.round(section.at * 100)}
+                                onPointerDown={(event) => { event.currentTarget.setPointerCapture(event.pointerId); sectionDrag.current = true; moveSection(event); }}
+                                onPointerMove={moveSection}
+                                onPointerUp={() => { sectionDrag.current = false; }}
+                                onKeyDown={(event) => { const step = { ArrowUp: 0.02, ArrowRight: 0.02, ArrowDown: -0.02, ArrowLeft: -0.02 }[event.key]; if (step) { event.preventDefault(); setSection((now) => ({ ...now, at: Math.min(1, Math.max(0, now.at + step)) })); } }}
+                            >
+                                <span className="model3d-section-knob" style={{ bottom: `${section.at * 100}%` }} />
+                            </div>
                         </div>
                     )}
 
@@ -759,6 +896,13 @@ const Model3D = React.forwardRef(({
                                             className={`model3d-control-button ${shadowsVisible ? 'active' : ''}`}
                                         >
                                             <Icon name="FiSun" size="sm" />
+                                        </Button>
+                                        <Button
+                                            size="sm" variant="ghost" onClick={() => setSection((now) => (now.on ? { ...now, on: false } : { ...now, on: true, ...facingCut() }))}
+                                            title={section.on ? 'Close the section view' : 'Section view: cut through the model'}
+                                            className={`model3d-control-button ${section.on ? 'active' : ''}`}
+                                        >
+                                            <Icon name="FiScissors" size="sm" />
                                         </Button>
                                         <Button size="sm" variant="ghost" onClick={handleFullscreen} title="Fullscreen" className="model3d-control-button">
                                             <Icon name="FiMaximize" size="sm" />
