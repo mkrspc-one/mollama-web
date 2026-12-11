@@ -2168,10 +2168,11 @@ const ThemedSvg = ({ blob }) => {
 // What a function made and put into the reply (an object, a figure, a page) is shown with the reply's files, each in
 // a card of its own that folds, so the reply's own words come last and alone. Marked by the server (`made`), or, in
 // replies kept from before the mark, a page from a skill's template or a model from the chat's own files.
-const MADE_BLOCK = /```component(?:[ \t]+made="([^"\n]*)")?\n([\s\S]*?)```\n*/g;
+const MADE_BLOCK = /(?:<!--made:([^>\n]*)-->\n)?```component(?:[ \t]+made="([^"\n]*)")?\n([\s\S]*?)```\n*/g;
 export const splitMade = (text) => {
     const made = [];
-    const rest = String(text || '').replace(MADE_BLOCK, (whole, label, body) => {
+    const rest = String(text || '').replace(MADE_BLOCK, (whole, marked, older, body) => {
+        const label = marked ?? older;
         if (label === undefined && !/<Frame\b[^>]*\btemplate=|<Model3D\b[^>]*\bsrc="\/api\/v1\/chats\//.test(body)) return whole;
         made.push({ label: label || (/<Model3D\b/.test(body) ? '3D model' : 'Made in this reply'), block: `\`\`\`component\n${body}\`\`\`` });
         return '';
