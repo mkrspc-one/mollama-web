@@ -2215,7 +2215,8 @@ const KeptFor = ({ until }) => {
     useEffect(() => { const timer = setInterval(() => setNow(Date.now()), 1000); return () => clearInterval(timer); }, []);
     const left = Math.max(0, Math.round((until - now) / 1000));
     if (left === 0) return 'No longer kept here.';
-    const h = Math.floor(left / 3600), m = Math.floor((left % 3600) / 60), sec = left % 60;
+    const d = Math.floor(left / 86400), h = Math.floor((left % 86400) / 3600), m = Math.floor((left % 3600) / 60), sec = left % 60;
+    if (d >= 1) return `Kept with this chat for ${d} ${d === 1 ? 'day' : 'days'} ${h} h more.`;
     return `Kept here for ${h ? `${h} h ` : ''}${h || m ? `${m} min ` : ''}${sec} s more.`;
 };
 
@@ -2298,6 +2299,7 @@ const SaveOffers = ({ steps, chatId, shownIn = '' }) => {
                                 })()}
                             </Container>
                         </Container>
+                        {open && kept && lead.save.from === 'files' && <Typography size="xxs" color="muted">{`From your files, ${lead.save.folder}`}</Typography>}
                         {open && (kept ? <FilePreview chatId={chatId} file={lead} /> : <Typography size="xs" color="muted">{saved.length ? `Saved in ${folder}, in your FilesystemOne files.` : 'No longer kept here. Ask for it again.'}</Typography>)}
                     </Card>
                 );
