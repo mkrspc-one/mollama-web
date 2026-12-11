@@ -375,13 +375,30 @@ const SectionView = ({ axis, at, flip }) => {
         }));
         const radius = box.isEmpty() ? 1 : box.getBoundingSphere(new THREE.Sphere()).radius;
         const styles = getComputedStyle(document.body), colour = styles.getPropertyValue('--primary-color').trim() || '#888888';
-        const cap = new THREE.Mesh(new THREE.PlaneGeometry(radius * 6, radius * 6), new THREE.MeshBasicMaterial({ color: new THREE.Color(colour), side: THREE.DoubleSide, stencilWrite: true, stencilRef: 0, stencilFunc: THREE.NotEqualStencilFunc, stencilFail: THREE.ReplaceStencilOp, stencilZFail: THREE.ReplaceStencilOp, stencilZPass: THREE.ReplaceStencilOp }));
+        // The cut face as in a section drawing: a lighter tint of the primary colour filled in solid, with diagonal hatch
+        // lines in the full colour across it, about ten across the model (the same look as Solidline's section).
+        const ground = styles.getPropertyValue('--background-color').trim() || '#ffffff';
+        const paint = document.createElement('canvas');
+        paint.width = paint.height = 32;
+        const brush = paint.getContext('2d');
+        brush.fillStyle = `#${new THREE.Color(colour).lerp(new THREE.Color(ground), 0.55).getHexString()}`;
+        brush.fillRect(0, 0, 32, 32);
+        brush.strokeStyle = colour;
+        brush.lineWidth = 5;
+        brush.beginPath();
+        for (const at of [-32, 0, 32]) { brush.moveTo(at, 32); brush.lineTo(at + 32, 0); }
+        brush.stroke();
+        const hatch = new THREE.CanvasTexture(paint);
+        hatch.wrapS = hatch.wrapT = THREE.RepeatWrapping;
+        hatch.repeat.set(30, 30);
+        hatch.colorSpace = THREE.SRGBColorSpace;
+        const cap = new THREE.Mesh(new THREE.PlaneGeometry(radius * 6, radius * 6), new THREE.MeshBasicMaterial({ map: hatch, side: THREE.DoubleSide, stencilWrite: true, stencilRef: 0, stencilFunc: THREE.NotEqualStencilFunc, stencilFail: THREE.ReplaceStencilOp, stencilZFail: THREE.ReplaceStencilOp, stencilZPass: THREE.ReplaceStencilOp }));
         const capScene = new THREE.Scene();
         capScene.add(cap);
         return { group, copies, cap, capScene, box, back, front, opened };
     }, [scene]);
     useEffect(() => () => {
-        parts.back.dispose(); parts.front.dispose(); parts.cap.geometry.dispose(); parts.cap.material.dispose();
+        parts.back.dispose(); parts.front.dispose(); parts.cap.geometry.dispose(); parts.cap.material.map?.dispose(); parts.cap.material.dispose();
         parts.opened.forEach(([material, side]) => { material.side = side; material.needsUpdate = true; });
         gl.clippingPlanes = []; gl.autoClear = true;
     }, [parts, gl]);
