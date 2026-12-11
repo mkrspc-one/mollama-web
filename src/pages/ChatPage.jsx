@@ -504,7 +504,8 @@ export const MessageBox = ({ value, onChange, onSend, onStop, busy = false, stop
                     }}
                 />
             </Typography>
-            <Container layout="flex" wrap={false} align="center" gap="xs" padding="none" width="100%">
+            {/* Wraps in a narrow panel (the Arena's), so Send moves under the picker instead of past the box's edge. */}
+            <Container layout="flex" wrap align="center" gap="xs" padding="none" width="100%">
                 {children}
                 {busy && !stopping && <Button size="sm" color="secondary" variant="solid" title="Stop" aria-label="Stop" onClick={onStop}><Icon name="FiSquare" size="xs" /></Button>}
                 {(queue || !busy) && <Button size="sm" color={busy ? 'primary' : 'secondary'} variant={busy ? 'ghost' : 'solid'} title={busy ? 'Send when this reply is finished' : 'Send'} aria-label="Send" disabled={!value.trim() || disabled} onClick={() => onSend(value)} {...sendTip}><Icon name="FiArrowUp" size="xs" /></Button>}
