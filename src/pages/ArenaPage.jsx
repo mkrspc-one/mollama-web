@@ -1950,7 +1950,7 @@ ${ask}` }, {
                 </Flow>
             )}
             {project.master && (
-                <Pop fab position="bottom-right" icon="FiMessageCircle" title="Master model: design the workflow with a model" aria-label="Master model" open={masterOpen} onOpen={() => setMasterOpen(true)} onClose={() => setMasterOpen(false)} width="440px" tall fill>
+                <Pop fab position="bottom-right" icon="FiMessageCircle" title="Master model: design the workflow with a model" aria-label="Master model" open={masterOpen} onOpen={() => setMasterOpen(true)} onClose={() => setMasterOpen(false)} width="560px" tall fill>
                     <MasterPanel
                         project={project}
                         pickers={pickers}
