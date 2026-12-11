@@ -617,7 +617,9 @@ const Image = React.forwardRef(({
 		opacity: isLoaded && !imageError ? 1 : 0,
 		objectFit: fit,
 		width: '100%',
-		height: '100%',
+		// With only a cap on the height, the picture keeps to it too (letterboxed by the fit) instead of spilling out.
+		height: height || !maxHeight ? '100%' : 'auto',
+		...(maxHeight && !height && { maxHeight }),
 		display: 'block',
 		transition: 'opacity 0.3s ease',
 		transformOrigin: 'center center'

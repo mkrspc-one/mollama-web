@@ -15,6 +15,7 @@ import {
 import { parseFlow } from '@components/Flow';
 import { readAppTheme } from '@components/Frame';
 import { useNotification } from '@contexts/NotificationContext';
+import { useTheme } from '@contexts/ThemeContext';
 import { useAuth } from '@contexts/AuthContext';
 import { chatService, deviceService, fileService, modelService, promptService, skillService, pickerMemory, describeError, downloadText, useGuide, formatGb, rentalService } from '../client/ai.client';
 import { appService } from '../client/app.client';
@@ -1279,6 +1280,15 @@ const replyAssets = (content) => {
     const pictures = [...text.matchAll(/!\[[^\]]*\]\((https:\/\/[^)\s]+)\)/g)].map((match) => ({ name: nameFromAddress(match[1], 'picture'), address: match[1], kind: 'Image' }));
     return [...drawn, ...pictures];
 };
+// The same piece downloaded to this computer instead.
+const downloadAsset = async (asset) => {
+    const blob = asset.address ? await (await fetch(asset.address)).blob() : new Blob([asset.build ? await asset.build() : asset.text], { type: 'text/plain' });
+    const address = URL.createObjectURL(blob);
+    Object.assign(document.createElement('a'), { href: address, download: asset.name }).click();
+    setTimeout(() => URL.revokeObjectURL(address), 60000);
+};
+// A drawn piece shown in a card of its own takes its buttons from the card's header, not under itself.
+const InCard = createContext(false);
 const saveAsset = async (asset, folder) => {
     if (asset.address) return (await fileService.saveAddress(folder, asset.name, asset.address)).path;
     const text = asset.build ? await asset.build() : asset.text;
@@ -1638,7 +1648,8 @@ const ComponentBlock = ({ source }) => {
     const shown = context.live ? items.filter((item, index) => !(index === items.length - 1 && (item.reason || item.text))) : items;
     const failed = shown.some((item) => item.reason);
     const pending = context.live && shown.length < items.length;
-    const assets = useMemo(() => (context.live ? [] : items.filter((item) => item.tree).flatMap((item) => assetsOf(item.tree))), [items, context.live]);
+    const inCard = useContext(InCard);
+    const assets = useMemo(() => (context.live || inCard ? [] : items.filter((item) => item.tree).flatMap((item) => assetsOf(item.tree))), [items, context.live, inCard]);
 
     return (
         <Container layout="flex-column" gap="sm" padding="none" width="100%" marginBottom="sm">
@@ -2133,7 +2144,25 @@ const FilePreview = ({ chatId, file }) => {
     if (view === 'sheet') return <Sheet blob={blob} fileName={file.name} compact height="420px" />;
     if (view === 'video') return <BlobAddress blob={blob}>{(url) => <Video src={url} width="100%" />}</BlobAddress>;
     if (view === 'audio') return <BlobAddress blob={blob}>{(url) => <Audio src={url} />}</BlobAddress>;
+    if (/\.svg$/i.test(file.name)) return <ThemedSvg blob={blob} />;
     return <BlobAddress blob={blob}>{(url) => <Image src={url} maxWidth="100%" maxHeight="60vh" allowDownload={false} />}</BlobAddress>;
+};
+// A drawing that names the theme's colours and typeface (as Solidline's drawing sheets do) is shown in the app's own:
+// its var(--…, fallback) values are filled with the theme's now, so it reads on a dark theme as on a light one.
+const ThemedSvg = ({ blob }) => {
+    const { mode, currentTheme } = useTheme();
+    const [themed, setThemed] = useState(null);
+    useEffect(() => {
+        let gone = false;
+        blob.text().then((text) => {
+            const theme = readAppTheme(), styles = getComputedStyle(document.body);
+            const values = { 'text-color': theme.text, 'background-color': theme.surface || theme.background, 'text-muted': styles.getPropertyValue('--text-muted').trim(), 'font-family': theme.font };
+            const filled = text.replace(/var\(--([a-z-]+),([^)]*)\)/g, (whole, name, fallback) => (values[name] ? String(values[name]).replace(/["<>]/g, '') : fallback));
+            if (!gone) setThemed(new Blob([filled], { type: 'image/svg+xml' }));
+        });
+        return () => { gone = true; };
+    }, [blob, mode, currentTheme]);
+    return themed ? <BlobAddress blob={themed}>{(url) => <Image src={url} maxWidth="100%" maxHeight="60vh" allowDownload={false} />}</BlobAddress> : null;
 };
 
 // What a function made and put into the reply (an object, a figure, a page) is shown with the reply's files, each in
@@ -2151,6 +2180,8 @@ export const splitMade = (text) => {
 };
 const MadeCards = ({ items }) => {
     const [closed, setClosed] = useState({});
+    const { error: notifyError } = useNotification();
+    const assets = useMemo(() => items.map((item) => readComponents(item.block.replace(/^```component\n|```$/g, '')).filter((one) => one.node).flatMap((one) => assetsOf(one.node))), [items]);
     if (!items.length) return null;
     return (
         <Container layout="flex-column" gap="sm" padding="none" width="100%" wrap={false}>
@@ -2161,8 +2192,14 @@ const MadeCards = ({ items }) => {
                         <Container layout="flex" align="center" gap="xs" padding="none" width="100%" wrap={false}>
                             <Button size="xxs" variant="ghost" aria-label={open ? `Hide ${item.label}` : `Show ${item.label}`} onClick={() => setClosed((now) => ({ ...now, [index]: open }))}><Icon name={open ? 'FiChevronDown' : 'FiChevronRight'} size="xs" /></Button>
                             <Typography size="sm" weight="bold">{item.label}</Typography>
+                            <Container layout="flex" gap="xs" padding="none" justify="end" align="center" flexFill wrap>
+                                {assets[index].map((asset) => (
+                                    <Button key={asset.name} size="xxs" variant="ghost" title={`Download ${asset.name}`} onClick={() => downloadAsset(asset).catch(() => notifyError('It could not be downloaded. Try again.'))}><Icon name="FiDownload" size="xs" />{`.${String(asset.name).split('.').pop()}`}</Button>
+                                ))}
+                                <SaveAssets assets={assets[index]} />
+                            </Container>
                         </Container>
-                        {open && <Markdown text={item.block} />}
+                        {open && <InCard.Provider value><Markdown text={item.block} /></InCard.Provider>}
                     </Card>
                 );
             })}
@@ -2196,8 +2233,8 @@ const SaveOffers = ({ steps, chatId, shownIn = '' }) => {
     if (groups.length === 0) return null;
     const waiting = offers.filter((save) => ['waiting', 'sending'].includes(stateOf(save)));
     const saved = offers.filter((save) => stateOf(save) === 'saved');
-    const answer = async (choice) => {
-        for (const save of waiting) {
+    const answer = async (choice, only = null) => {
+        for (const save of only || waiting) {
             setStates((now) => ({ ...now, [save.id]: 'sending' }));
             try {
                 const result = await chatService.answerSave(chatId, save.id, choice);
@@ -2208,7 +2245,7 @@ const SaveOffers = ({ steps, chatId, shownIn = '' }) => {
                 return;
             }
         }
-        if (choice !== 'no') success(`Saved in ${waiting[0]?.folder || 'your files'}, in your FilesystemOne files.`);
+        if (choice !== 'no') success(`Saved in ${(only || waiting)[0]?.folder || 'your files'}, in your FilesystemOne files.`);
     };
     const download = async (file) => {
         try {
@@ -2241,6 +2278,10 @@ const SaveOffers = ({ steps, chatId, shownIn = '' }) => {
                                 {kept && group.files.map((file) => (
                                     <Button key={file.name} size="xxs" variant="ghost" title={`Download ${file.name}`} onClick={() => download(file)}><Icon name="FiDownload" size="xs" />{`.${kindOf(file.name)}`}</Button>
                                 ))}
+                                {(() => {
+                                    const mine = [...new Set(group.files.map((file) => file.save))].filter((save) => ['waiting', 'sending'].includes(stateOf(save)));
+                                    return mine.length > 0 && <Button size="xs" variant="ghost" disabled={sending} onClick={() => answer('save', mine)}><Icon name="FiHardDrive" size="xs" />Save to my files</Button>;
+                                })()}
                             </Container>
                         </Container>
                         {open && (kept ? <FilePreview chatId={chatId} file={lead} /> : <Typography size="xs" color="muted">{saved.length ? `Saved in ${folder}, in your FilesystemOne files.` : 'No longer kept here. Ask for it again.'}</Typography>)}
@@ -2251,7 +2292,7 @@ const SaveOffers = ({ steps, chatId, shownIn = '' }) => {
                 <Container layout="flex" align="center" gap="xs" padding="none" width="100%" wrap>
                     <Typography size="xxs" color="muted">{`Kept here for two hours. Saving puts ${latest.size === 1 ? 'it' : 'them'} in ${folder}.`}</Typography>
                     <Container layout="flex" gap="xs" padding="none" justify="end" flexFill wrap>
-                        <Button size="xs" color="primary" variant="solid" disabled={sending} onClick={() => answer('save')}><Icon name="FiHardDrive" size="xs" />{latest.size === 1 ? 'Save to my files' : 'Save all to my files'}</Button>
+                        {groups.length > 1 && <Button size="xs" color="primary" variant="solid" disabled={sending} onClick={() => answer('save')}><Icon name="FiHardDrive" size="xs" />Save all to my files</Button>}
                         <Button size="xs" color="primary" variant="ghost" disabled={sending} onClick={() => answer('always')}>Always save in this chat</Button>
                         <Button size="xs" color="error" variant="ghost" disabled={sending} onClick={() => answer('no')}>Discard</Button>
                     </Container>
