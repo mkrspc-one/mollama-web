@@ -167,6 +167,8 @@ export const Pop = ({ label, icon, endIcon = null, mark = null, open, onOpen, on
 export const usesTools = (model) => !model?.capabilities?.length || model.capabilities.includes('tools') || (model.capabilities.includes('completion') && Number(model.contextLength) >= 8192);
 const matches = (words, ...names) => !words.trim() || names.some((name) => String(name || '').toLowerCase().includes(words.trim().toLowerCase()));
 export const ModelPicker = ({ devices = [], currentDevice, models = [], modelsLoaded = true, modelState = {}, currentModel, onDevice, onModel, open, onOpen, onClose, iconOnly = false, size = 'xs', framed = false }) => {
+    // The computers are listed when there is a choice, or when the chat's own computer is gone (a rental that ended).
+    const manyPlaces = devices.length > 1 || (Boolean(currentDevice) && !devices.some((device) => device.id === currentDevice));
     // A page of models at a time, opening on the page that holds the chosen one; past a page, a search box narrows the list.
     const [pickerPage, setPickerPage] = useState(1);
     const [machinePage, setMachinePage] = useState(1);
@@ -186,19 +188,19 @@ export const ModelPicker = ({ devices = [], currentDevice, models = [], modelsLo
     return (
         <Pop
             {...(framed ? { variant: null } : {})}
-            label={devices.length > 1 ? `${devices.find((device) => device.id === currentDevice)?.name || 'Pick a computer'} · ${modelLabel}` : modelLabel}
-            icon={devices.length > 1 ? DEVICE_ICONS[devices.find((device) => device.id === currentDevice)?.kind] || 'FiMonitor' : null}
+            label={manyPlaces ? `${devices.find((device) => device.id === currentDevice)?.name || 'Pick a computer'} · ${modelLabel}` : modelLabel}
+            icon={manyPlaces ? DEVICE_ICONS[devices.find((device) => device.id === currentDevice)?.kind] || 'FiMonitor' : null}
             endIcon="FiCpu"
             iconOnly={iconOnly}
             size={size}
             open={open}
             onOpen={onOpen}
             onClose={onClose}
-            width={devices.length > 1 ? '760px' : '440px'}
+            width={manyPlaces ? '760px' : '440px'}
         >
             <Container layout="flex-column" gap="sm" padding="none" width="100%">
             <Container layout="flex" wrap={false} align="stretch" gap="sm" padding="none" width="100%">
-                {devices.length > 1 && (
+                {manyPlaces && (
                     <Container layout="flex-column" gap="none" padding="none" width="42%" minWidth="0">
                         <Typography size="xxs" color="muted" weight="semibold">Run on</Typography>
                         {devices.length > PICKER_PAGE && (
@@ -222,9 +224,9 @@ export const ModelPicker = ({ devices = [], currentDevice, models = [], modelsLo
                         )}
                     </Container>
                 )}
-                {devices.length > 1 && <Divider orientation="vertical" />}
+                {manyPlaces && <Divider orientation="vertical" />}
                 <Container layout="flex-column" gap="none" padding="none" flexFill minWidth="0">
-                    {(devices.length > 1 || models.some((model) => model.price)) && (
+                    {(manyPlaces || models.some((model) => model.price)) && (
                         <Container layout="flex" justify="between" align="center" gap="sm" padding="none" width="100%" wrap={false}>
                             <Typography size="xxs" color="muted" weight="semibold">Model</Typography>
                             {models.some((model) => model.price) && <Typography size="xxs" color="muted" weight="semibold">Read · write, per million tokens</Typography>}
