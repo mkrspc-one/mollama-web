@@ -187,14 +187,20 @@ export const serverReady = async () => {
 // call is made; all others wait for that same promise to resolve.
 let _refreshPromise = null;
 
+// Across tabs too: every tab shares the session's cookies, and a refresh token sent twice ends the session, so tabs take
+// turns (the browser's lock), and a tab that finds another renewed the session moments ago uses those cookies instead.
+const RENEWED_AT = 'session-renewed-at';
+const renewOnce = async () => {
+    const renewed = Number(localStorage.getItem(RENEWED_AT) || 0);
+    if (Date.now() - renewed < 15000) return { data: { renewedElsewhere: true } };
+    const answer = await axios.post(`${API_BASE_URL}/auth/refresh-token`, {}, { withCredentials: true, timeout: 30000 });
+    localStorage.setItem(RENEWED_AT, String(Date.now()));
+    return answer;
+};
 export const attemptTokenRefresh = () => {
     if (!_refreshPromise) {
-        _refreshPromise = axios
-            .post(`${API_BASE_URL}/auth/refresh-token`, {}, {
-                withCredentials: true,
-                timeout: 30000
-            })
-            .finally(() => { _refreshPromise = null; });
+        const turn = typeof navigator !== 'undefined' && navigator.locks?.request ? navigator.locks.request('session-renewal', renewOnce) : renewOnce();
+        _refreshPromise = Promise.resolve(turn).finally(() => { _refreshPromise = null; });
     }
     return _refreshPromise;
 };
